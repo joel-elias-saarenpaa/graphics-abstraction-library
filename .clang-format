@@ -1,0 +1,26 @@
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Indentation
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+IndentPPDirectives: BeforeHash
+
+# Include sorting
+SortIncludes: false
+
+# Disable single-line blocks
+AllowShortIfStatementsOnASingleLine: false
+AllowShortBlocksOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortCaseLabelsOnASingleLine: false
+
+# Alignments
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: false
+
+# Constructor logic
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
