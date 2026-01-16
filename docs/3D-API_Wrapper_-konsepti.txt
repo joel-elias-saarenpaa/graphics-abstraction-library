@@ -1,0 +1,198 @@
+3D API wrapper (OpenGL) + Graphics Demo
+
+- Immediate mode, command buffer -style front end with imperative backend (process commands)
+
+- Shaders
+	- Streamlining shader uniforms, buffers and vertex attributes without having to express them in pipeline objects explicitly. 
+	- High-level shading language/converting vulkan GLSL to other platforms:
+	
+		shader "shader_name" {
+	
+			// VERTEX_POS and VERTEX_COLOR0 are library defined attributes
+			v_attributes {
+				vec3 v_pos    : VERTEX_POS;
+				vec4 v_color  : VERTEX_COLOR0;
+			}
+			
+			// Alternatively, we dont have predefined attributes?
+			v_attributes {
+				vec3 v_pos;
+				vec4 v_color;
+			}
+
+			// TODO: Figure out how the user can define instance attributes
+			// TODO: How to select instance attribute step function? e.g. stepping per instance... In shader here or at runtime?
+			i_attributes {
+				vec3 i_pos    : INSTANCE_POS;
+			}
+			
+			// Uniforms are included in each passes vert and frag shaders as inputs and outputs
+			uniforms {
+				float u_time;
+				tex2d u_diffuse;
+			}
+			
+			// Library will match "camera_data" to slot "0" (based on the ordering from top to bottom), so the user doesn't have to remember a random number
+			// Struct here means that it is a glsl "uniform buffer"
+			struct "camera_data" { // <- slot 0
+				mat4 model;
+				mat4 view;
+				mat4 projection;
+			}
+			
+			// "buffer" is an SSBO 
+			buffer "some_array" { // <- slot 1
+				vec3 pos[];
+			}
+			
+			// Limitation: no instanced vertex attributes?
+		
+			// Having multiple passes in one shader allows the user to create effects that can render the same geometry multiple times
+		
+			// Render geometry once
+			pass { 
+				state {			// Pick one from each
+					cull 		= back, front, off 
+					ztest		= less, greater, lequal, gequal, equal, nequal, always
+					zwrite		= on, off
+					
+					// Traditional transparency example
+					blend_src	= src_alpha
+					blend_dst 	= one_minus_src_alpha
+				}
+				
+				// GLSL code
+				vert {
+					gl_Position = projection * view * vec4(v_pos, 1.0) * vec4(i_pos, 1.0);
+				}
+				
+				// GLSL code
+				frag {
+					FragColor = ... ;
+				}
+			}
+		
+			// Render geometry once
+			pass { 
+				state {			// Pick one from each
+					cull 		= back, front, off 
+					ztest		= less, greater, lequal, gequal, equal, nequal, always
+					zwrite		= on, off
+					
+					// Traditional transparency example
+					blend_src	= src_alpha
+					blend_dst 	= one_minus_src_alpha
+				}
+			}
+			
+		} // end of shader
+	
+
+	
+- Rendering environment??? 
+	sg_setup(&(sg_desc){
+        .environment = sglue_environment()
+    });
+
+- Swapchains
+
+- Views??
+- Samplers???
+
+- Render passes
+	- Pass action??
+	
+
+- Pipelines
+	...
+	
+- Bindings
+- Drawing
+- Sorting
+	
+Default render state based on shader code:
+1. User wants a thing to be transparent
+2. User sets the depth-write to off
+3. When writing the geometry render pass, the object will be sorted based on the bound pipeline's shaders requested state, e.g. depth-write off
+4. If the user wants a debug view, such as rendering overdraw, the pipeline can still be changed and by using a different shader, the user can configure different draw behavior. The important part is that the pipeline can be changed at runtime and it contains the all of the draw instructions minus vertex, index or instance buffers.
+
+
+
+
+
+	
+References
+
+Sokol (https://github.com/floooh/sokol)
+- https://zeromake.github.io/learnopengl-examples/
+
+
+
+
+
+
+in order to define custom attributes that the shader can understand, those will need to be registered before the shader is compiled from the file.
+
+the user needs to state the keyword and what vertex attribute it corresponds to
+
+the meshes would need those same attributes aswell
+
+
+vattrib_t ipos_attrib = gl_create_vattrib_vec4("INSTANCE_POS");
+
+
+or i could implicitly generate them based on the description in the shader and the user can call them by name instead of handle
+
+
+
+vertex buffer needs to have the correct data, so the user has to care about the vertex layout
+we could define a reference to vertex attributes which is shared between the vertex buffer and the shader/pipeline vertex layout
+
+
+
+the vertex, index and instance buffer creation needs to be streamlined so that the user can use their own defined vertex attributes so that the user can make shaders for the meshes without having to do float arrays and remember what attributes the mesh has.
+- macroes?
+
+
+Bad case 1) User needs to generate a float array, where they dont know any vertex attribute definitions that are declared in the shader
+
+const float r = 0.05f;
+const float vertices[] = {
+	// positions            colors
+	0.0f,   -r, 0.0f,       1.0f, 0.0f, 0.0f, 1.0f,
+	   r, 0.0f, r,          0.0f, 1.0f, 0.0f, 1.0f,
+	   r, 0.0f, -r,         0.0f, 0.0f, 1.0f, 1.0f,
+	  -r, 0.0f, -r,         1.0f, 1.0f, 0.0f, 1.0f,
+	  -r, 0.0f, r,          0.0f, 1.0f, 1.0f, 1.0f,
+	0.0f,    r, 0.0f,       1.0f, 0.0f, 1.0f, 1.0f
+};
+
+state.bind.vertex_buffers[0] = sg_make_buffer(&(sg_buffer_desc){
+	.data = SG_RANGE(vertices),
+	.label = "geometry-vertices"
+});
+
+
+Good case 1) Predefined vertex layouts which the user must use in the shader and in the vertex buffer creation
+
+vattrib_t attrib_vec3_pos = gl_create_vattrib_vec3("VERTEX_POS");
+vattrib_t attrib_vec4_col = gl_create_vattrib_vec3("VERTEX_COLOR");
+
+const vert_t vertices[] = {
+
+
+}
+
+
+
+If we dont predefine vertex attributes, we need some way to group shader and vertex buffers
+
+
+render_cmd_t {
+	shader				shader; // contains the rest of the pipeline state, e.g blend modes
+	vertex_layout		layout;
+	vertex_buffer		vertices;
+	index_buffer		indices;
+	instance_buffer		instances;
+}
+
