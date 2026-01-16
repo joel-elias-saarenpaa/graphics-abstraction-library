@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.5...3.10)
+
+project(graphics_library C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# OpenGL
+find_package(OpenGL REQUIRED)
+
+# External libs
+# - glfw
+# - glad
+add_subdirectory(ext)
+
+# Cross-platform Graphics Library
+set(GFX_LIB_NAME gfx_lib)
+add_library(${GFX_LIB_NAME} INTERFACE 
+	${CMAKE_SOURCE_DIR}/include/gfx_lib/gfx.h
+)
+target_include_directories(${GFX_LIB_NAME} INTERFACE 
+	${CMAKE_SOURCE_DIR}/include
+)
+target_link_libraries(${GFX_LIB_NAME} INTERFACE
+	OpenGL::GL
+)
+
+# Examples
+set(EXAMPLE_GLFW_APP_NAME example_glfw_app)
+add_executable(${EXAMPLE_GLFW_APP_NAME}
+    ${CMAKE_SOURCE_DIR}/src/examples/example_app_glfw.c
+)
+target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
+  PRIVATE ${GFX_LIB_NAME}
+  PRIVATE glfw
+  PRIVATE glad
+)

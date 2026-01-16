@@ -1,0 +1,99 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "debug-ninja-clang",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/Debug",
+      "cacheVariables": {
+      "CMAKE_EXPORT_COMPILE_COMMANDS": "YES", 		
+      "CMAKE_BUILD_TYPE": "Debug",
+      "CMAKE_C_COMPILER": "clang",
+      "CMAKE_CXX_COMPILER": "clang++",
+      "CMAKE_C_FLAGS": "-g -mavx -O0 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter",
+      "CMAKE_CXX_FLAGS": "-g -mavx -O0 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter"
+      }
+    },
+    {
+      "name": "release-ninja-clang",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/Release",
+      "cacheVariables": {
+      "CMAKE_EXPORT_COMPILE_COMMANDS": "YES",
+      "CMAKE_BUILD_TYPE": "Release",
+      "CMAKE_C_COMPILER": "clang",
+      "CMAKE_CXX_COMPILER": "clang++",
+      "CMAKE_C_FLAGS": "-O3 -march=native -flto -mavx -DNDEBUG",
+      "CMAKE_CXX_FLAGS": "-O3 -march=native -flto -mavx -DNDEBUG"
+      }
+    },
+    {
+      "name": "vs-debug-18-2026",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/VS/Debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "vs-release-18-2026",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/VS/Release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+     }
+    },
+	{
+      "name": "vs-debug-17-2022",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/VS/Debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "vs-release-17-2022",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/VS/Release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+     }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug-clang",
+      "configurePreset": "debug-ninja-clang"
+    },
+    {
+      "name": "release-clang",
+      "configurePreset": "release-ninja-clang"
+    },
+    {
+      "name": "debug-vs-2026",
+      "configurePreset": "vs-debug-18-2026"
+    },
+    {
+      "name": "release-vs-2026",
+      "configurePreset": "vs-release-18-2026"
+    },
+	{
+      "name": "debug-vs-2022",
+      "configurePreset": "vs-debug-17-2022"
+    },
+    {
+      "name": "release-vs-2022",
+      "configurePreset": "vs-release-17-2022"
+    }
+  ]
+}
+
