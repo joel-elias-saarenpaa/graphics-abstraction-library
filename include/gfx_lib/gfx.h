@@ -1,6 +1,10 @@
-// Header declarations
+#include <stddef.h>  // size_t
+#include <stdbool.h> // bool
+#include <stdint.h>  // uint32_t
 
-// Implementation 
+#include <vecmath.h>
+
+// Implementation
 #ifdef GFX_IMPL
 
 #endif

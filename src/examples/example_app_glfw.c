@@ -1,3 +1,7 @@
+#include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
+#include <stdio.h>  // fprint()
+#include <stdint.h> // uint16_t
+
 #if defined(GLAD_OPENGL_33_CORE)
   #define GLAD_GL_IMPLEMENTATION
   #include <glad/glad.h>
@@ -8,11 +12,10 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
-#include <stdio.h>  // fprint()
+#include <vecmath.h>
 
-#define GFX_IMPL
-#include "gfx_lib/gfx.h"
+#define ENGINE_RENDERER_IMPL
+#include "renderer.h"
 
 static void error_callback(int error, const char *description) {
   (void)error;
@@ -38,7 +41,7 @@ int main(void) {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
   GLFWwindow *window =
-      glfwCreateWindow(640, 480, "GLFW Graphics Library Example", NULL, NULL);
+      glfwCreateWindow(640, 480, "Rendering Example GLFW", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);

@@ -19,11 +19,23 @@ add_library(${GFX_LIB_NAME} INTERFACE
 	${CMAKE_SOURCE_DIR}/include/gfx_lib/gfx.h
 )
 target_include_directories(${GFX_LIB_NAME} INTERFACE 
-	${CMAKE_SOURCE_DIR}/include
+	${CMAKE_SOURCE_DIR}/include/gfx_lib
 )
 target_link_libraries(${GFX_LIB_NAME} INTERFACE
 	OpenGL::GL
 	vecmath
+)
+
+# Engine's Renderer Library
+set(RENDERER_LIB_NAME engine_renderer_lib)
+add_library(${RENDERER_LIB_NAME} INTERFACE 
+	${CMAKE_SOURCE_DIR}/include/engine/renderer/renderer.h
+)
+target_include_directories(${RENDERER_LIB_NAME} INTERFACE 
+	${CMAKE_SOURCE_DIR}/include/engine/renderer
+)
+target_link_libraries(${RENDERER_LIB_NAME} INTERFACE 
+  ${GFX_LIB_NAME}
 )
 
 # Examples
@@ -32,7 +44,7 @@ add_executable(${EXAMPLE_GLFW_APP_NAME}
     ${CMAKE_SOURCE_DIR}/src/examples/example_app_glfw.c
 )
 target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
-  PRIVATE ${GFX_LIB_NAME}
+  PRIVATE ${RENDERER_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
   PRIVATE vecmath

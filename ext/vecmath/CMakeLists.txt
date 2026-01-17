@@ -4,6 +4,6 @@ add_library(${VECMATH_LIB_NAME} INTERFACE
 	${EXT_VECMATH_DIR}/include/vecmath/vecmath.h
 )
 target_include_directories(${VECMATH_LIB_NAME} INTERFACE 
-	${EXT_VECMATH_DIR}/include
+	${EXT_VECMATH_DIR}/include/vecmath
 )
 set_target_properties(${VECMATH_LIB_NAME} PROPERTIES FOLDER ext/${VECMATH_LIB_NAME})
