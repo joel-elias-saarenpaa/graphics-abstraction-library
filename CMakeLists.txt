@@ -23,6 +23,7 @@ target_include_directories(${GFX_LIB_NAME} INTERFACE
 )
 target_link_libraries(${GFX_LIB_NAME} INTERFACE
 	OpenGL::GL
+	vecmath
 )
 
 # Examples
@@ -34,4 +35,5 @@ target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
   PRIVATE ${GFX_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
+  PRIVATE vecmath
 )
