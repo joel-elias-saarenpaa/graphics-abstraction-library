@@ -17,10 +17,11 @@ AllowShortFunctionsOnASingleLine: None
 AllowShortCaseLabelsOnASingleLine: false
 
 # Alignments
-AlignConsecutiveAssignments:
-  Enabled: true
-  AcrossEmptyLines: true
-  AcrossComments: false
+AlignConsecutiveAssignments: Consecutive
+# AlignConsecutiveAssignments:
+#   Enabled: true
+#   AcrossEmptyLines: true
+#   AcrossComments: false
 
 # Constructor logic
 ConstructorInitializerAllOnOneLineOrOnePerLine: true
