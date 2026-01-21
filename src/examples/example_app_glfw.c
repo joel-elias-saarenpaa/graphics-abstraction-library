@@ -12,18 +12,13 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include <vecmath.h>
-
-#define ENGINE_RENDERER_IMPL
-#include "renderer.h"
-
 static void error_callback(int error, const char *description) {
   (void)error;
   fprintf(stderr, "Error: %s\n", description);
 }
 
-static void key_callback(GLFWwindow *window, int key, int scancode, int action,
-                         int mods) {
+static void key_callback(
+  GLFWwindow *window, int key, int scancode, int action, int mods) {
   (void)scancode;
   (void)mods;
   if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
@@ -41,7 +36,7 @@ int main(void) {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
   GLFWwindow *window =
-      glfwCreateWindow(640, 480, "Rendering Example GLFW", NULL, NULL);
+    glfwCreateWindow(640, 480, "Rendering Example GLFW", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);

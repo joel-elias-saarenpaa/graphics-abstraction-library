@@ -2,19 +2,14 @@
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
 
-#if defined(GLAD_OPENGL_33_CORE)
-  #define GLAD_GL_IMPLEMENTATION
-  #include <glad/glad.h>
-#else
-  #error "Glad is not linked."
-#endif
-
+#include <glad/glad.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <vecmath.h>
 
 #define GFX_IMPL
+#define GFX_OPENGL_CORE
 #include "gfx.h"
 
 static void error_callback(int error, const char *description) {
@@ -22,8 +17,8 @@ static void error_callback(int error, const char *description) {
   fprintf(stderr, "Error: %s\n", description);
 }
 
-static void key_callback(GLFWwindow *window, int key, int scancode, int action,
-                         int mods) {
+static void key_callback(
+  GLFWwindow *window, int key, int scancode, int action, int mods) {
   (void)scancode;
   (void)mods;
   if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
@@ -40,8 +35,7 @@ int main(void) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  GLFWwindow *window =
-      glfwCreateWindow(640, 480, "Rendering Example GLFW", NULL, NULL);
+  GLFWwindow *window = glfwCreateWindow(640, 480, "Hello Triangle", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);
@@ -51,49 +45,66 @@ int main(void) {
 
   glfwMakeContextCurrent(window);
 
-#if defined(GLAD_GL_IMPLEMENTATION)
   int version = gladLoadGL();
   if (version == 0) {
     printf("Failed to initialize OpenGL context\n");
-    return -1;
+    exit(EXIT_FAILURE);
   }
-
-  // Successfully loaded OpenGL
-#else
-  exit(EXIT_FAILURE);
-#endif
 
   glfwSwapInterval(1);
 
-  gfx_setup(environment, logger);
+  gfx_init(&(gfx_config){
+    .env =
+      {
+        .glcore =
+          {
+            .color_format = GFX_PIXELFORMAT_RGBA8,
+            .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+            .sample_count = 4,
+          },
+      },
+  });
 
-  float vertices[] = {
+  // clang-format off
+  const float vertices[] = {
       // positions            // colors
-      0.0f, 0.5f, 0.5f, 1.0f,  0.0f,  0.0f, 1.0f, 0.5f, -0.5f, 0.5f, 0.0f,
-      1.0f, 0.0f, 1.0f, -0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 1.0f,  1.0f,
+       0.0f,  0.5f, 0.5f,     1.0f, 0.0f, 0.0f, 1.0f,
+       0.5f, -0.5f, 0.5f,     0.0f, 1.0f, 0.0f, 1.0f,
+      -0.5f, -0.5f, 0.5f,     0.0f, 0.0f, 1.0f, 1.0f
   };
-  gfx_buffer vbuf = gfx_make_buffer(vertices);
+  // clang-format on
 
-  gfx_shader shader = gfx_make_shader(.vert.frag);
+  gfx_buffer vbuf = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = vertices,
+    .size  = sizeof(vertices),
+    .type  = GFX_TYPE_VERTEX,
+    .usage = GFX_USAGE_DYNAMIC,
+  });
+  (void)vbuf;
 
-  gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
+  gfx_shader shader = gfx_make_shader();
 
-  gfx_bindings bindings = {
-      .vertex_buffers[0] = vbuf,
-  };
+  //
+  // gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
+  //
+  // gfx_bindings bindings = {
+  //   .vertex_buffers[0] = vbuf,
+  // };
 
   while (!glfwWindowShouldClose(window)) {
 
-    gfx_begin_pass(glfw_swapchain());
-    gfx_apply_pipeline(pipeline);
-    gfx_apply_bindings(bindings);
-    gfx_draw(0, 3, 1);
-    gfx_end_pass();
-    gfx_commit();
+    // gfx_begin_pass(glfw_swapchain());
+    // gfx_apply_pipeline(pipeline);
+    // gfx_apply_bindings(bindings);
+    // gfx_draw(0, 3, 1);
+    // gfx_end_pass();
+    // gfx_commit();
 
     glfwSwapBuffers(window);
     glfwPollEvents();
   }
+
+  gfx_shut();
 
   glfwDestroyWindow(window);
 
