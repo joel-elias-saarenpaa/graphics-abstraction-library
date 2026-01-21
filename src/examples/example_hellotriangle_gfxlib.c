@@ -65,7 +65,33 @@ int main(void) {
 
   glfwSwapInterval(1);
 
+  gfx_setup(environment, logger);
+
+  float vertices[] = {
+	  // positions            // colors
+	  0.0f,  0.5f,  0.5f,     1.0f, 0.0f, 0.0f, 1.0f,
+	  0.5f,  -0.5f, 0.5f,     0.0f, 1.0f, 0.0f, 1.0f,
+	  -0.5f, -0.5f, 0.5f,     0.0f, 0.0f, 1.0f, 1.0f,
+  };
+  gfx_buffer vbuf = gfx_make_buffer(vertices);
+
+  gfx_shader shader = gfx_make_shader(.vert .frag);
+
+  gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
+
+  gfx_bindings bindings = {
+      .vertex_buffers[0] = vbuf,
+  };
+
   while (!glfwWindowShouldClose(window)) {
+
+    gfx_begin_pass(glfw_swapchain());
+    gfx_apply_pipeline(pipeline);
+    gfx_apply_bindings(bindings);
+    gfx_draw(0, 3, 1);
+    gfx_end_pass();
+    gfx_commit();
+
     glfwSwapBuffers(window);
     glfwPollEvents();
   }
