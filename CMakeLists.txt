@@ -38,12 +38,24 @@ target_link_libraries(${RENDERER_LIB_NAME} INTERFACE
   ${GFX_LIB_NAME}
 )
 
-# Examples
+# GLFW Example
 set(EXAMPLE_GLFW_APP_NAME example_glfw_app)
 add_executable(${EXAMPLE_GLFW_APP_NAME}
     ${CMAKE_SOURCE_DIR}/src/examples/example_app_glfw.c
 )
 target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
+  PRIVATE ${RENDERER_LIB_NAME}
+  PRIVATE glfw
+  PRIVATE glad
+  PRIVATE vecmath
+)
+
+# Hello Triangle Example
+set(EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME example_hellotriangle_gfxlib)
+add_executable(${EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME}
+    ${CMAKE_SOURCE_DIR}/src/examples/example_hellotriangle_gfxlib.c
+)
+target_link_libraries(${EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME}
   PRIVATE ${RENDERER_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
