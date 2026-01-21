@@ -14,8 +14,8 @@
 
 #include <vecmath.h>
 
-#define ENGINE_RENDERER_IMPL
-#include "renderer.h"
+#define GFX_IMPL
+#include "gfx.h"
 
 static void error_callback(int error, const char *description) {
   (void)error;
@@ -68,14 +68,13 @@ int main(void) {
   gfx_setup(environment, logger);
 
   float vertices[] = {
-	  // positions            // colors
-	  0.0f,  0.5f,  0.5f,     1.0f, 0.0f, 0.0f, 1.0f,
-	  0.5f,  -0.5f, 0.5f,     0.0f, 1.0f, 0.0f, 1.0f,
-	  -0.5f, -0.5f, 0.5f,     0.0f, 0.0f, 1.0f, 1.0f,
+      // positions            // colors
+      0.0f, 0.5f, 0.5f, 1.0f,  0.0f,  0.0f, 1.0f, 0.5f, -0.5f, 0.5f, 0.0f,
+      1.0f, 0.0f, 1.0f, -0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 1.0f,  1.0f,
   };
   gfx_buffer vbuf = gfx_make_buffer(vertices);
 
-  gfx_shader shader = gfx_make_shader(.vert .frag);
+  gfx_shader shader = gfx_make_shader(.vert.frag);
 
   gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
 

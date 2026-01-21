@@ -14,29 +14,29 @@ find_package(OpenGL REQUIRED)
 add_subdirectory(ext)
 
 # Cross-platform Graphics Library
-set(GFX_LIB_NAME gfx_lib)
+set(GFX_LIB_NAME gfx)
 add_library(${GFX_LIB_NAME} INTERFACE 
-	${CMAKE_SOURCE_DIR}/include/gfx_lib/gfx.h
+	${CMAKE_SOURCE_DIR}/include/gfx/gfx.h
 )
 target_include_directories(${GFX_LIB_NAME} INTERFACE 
-	${CMAKE_SOURCE_DIR}/include/gfx_lib
+	${CMAKE_SOURCE_DIR}/include/gfx
 )
 target_link_libraries(${GFX_LIB_NAME} INTERFACE
 	OpenGL::GL
 	vecmath
 )
 
-# Engine's Renderer Library
-set(RENDERER_LIB_NAME engine_renderer_lib)
-add_library(${RENDERER_LIB_NAME} INTERFACE 
-	${CMAKE_SOURCE_DIR}/include/engine/renderer/renderer.h
-)
-target_include_directories(${RENDERER_LIB_NAME} INTERFACE 
-	${CMAKE_SOURCE_DIR}/include/engine/renderer
-)
-target_link_libraries(${RENDERER_LIB_NAME} INTERFACE 
-  ${GFX_LIB_NAME}
-)
+# # Engine's Renderer Library
+# set(RENDERER_LIB_NAME engine_renderer_lib)
+# add_library(${RENDERER_LIB_NAME} INTERFACE 
+# 	${CMAKE_SOURCE_DIR}/include/engine/renderer/renderer.h
+# )
+# target_include_directories(${RENDERER_LIB_NAME} INTERFACE 
+# 	${CMAKE_SOURCE_DIR}/include/engine/renderer
+# )
+# target_link_libraries(${RENDERER_LIB_NAME} INTERFACE 
+#   ${GFX_LIB_NAME}
+# )
 
 # GLFW Example
 set(EXAMPLE_GLFW_APP_NAME example_glfw_app)
