@@ -14,8 +14,6 @@
 
 // Resource handles
 
-#define GFX_INVALID_ID 0
-
 typedef struct _gfx_buffer {
   uint32_t id;
 } gfx_buffer;
@@ -67,6 +65,8 @@ typedef struct _gfx_env {
   // gfx_env_vulkan vulkan;
 } gfx_env;
 
+
+
 typedef struct _gfx_config {
   uint16_t buffer_pool_size;
   gfx_env env;
@@ -92,13 +92,19 @@ typedef struct _gfx_buffer_desc {
 } gfx_buffer_desc;
 
 typedef struct _gfx_shader_desc {
-
+  const char *vert;
+  const char *frag;
 } gfx_shader_desc;
 
 // Public API
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
+bool gfx_is_valid_buf(const gfx_buffer *buf);
+
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
+
+bool gfx_is_valid_shader(const gfx_shader *shader);
+
 
 void gfx_init(const gfx_config *cfg);
 void gfx_shut();
@@ -118,6 +124,7 @@ void gfx_shut();
   #endif
 
   #include <stdlib.h> // malloc, free
+  #include <stdarg.h> // va_list...
 
   #if defined(GFX_OPENGL_CORE)
     #include <glad/glad.h>
@@ -125,7 +132,45 @@ void gfx_shut();
     #include <GLFW/glfw3.h>
   #endif
 
+  // Logging
+
+typedef enum {
+  _GFX_LOG_LEVEL_DEBUG,
+  _GFX_LOG_LEVEL_SUCCESS,
+  _GFX_LOG_LEVEL_WARNING,
+  _GFX_LOG_LEVEL_ERROR,
+  _GFX_LOG_LEVEL_LEN
+} _gfx_log_level;
+
+static char *LOG_TYPE_STR[_GFX_LOG_LEVEL_LEN] = { 
+    "DEBUG", 
+    "SUCCESS", 
+    "WARN", 
+    "ERR",
+};
+
+void _gfx_log(_gfx_log_level level, const char *func_name, uint32_t line,
+  const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  printf("[%s] ", LOG_TYPE_STR[level]);
+  vfprintf(stdout, fmt, args);
+  printf("\n");
+  va_end(args);
+}
+
+#define _GFX_LOG_DEBUG(...)                                                  \
+    _gfx_log(_GFX_LOG_LEVEL_DEBUG, __FUNCTION__, __LINE__, __VA_ARGS__)
+#define _GFX_LOG_SUCCESS(...)                                                \
+    _gfx_log(_GFX_LOG_LEVEL_SUCCESS, __FUNCTION__, __LINE__, __VA_ARGS__)
+#define _GFX_LOG_WARN(...)                                                   \
+    _gfx_log(_GFX_LOG_LEVEL_WARNING, __FUNCTION__, __LINE__, __VA_ARGS__)
+#define _GFX_LOG_ERR(...)                                                    \
+    _gfx_log(_GFX_LOG_LEVEL_ERROR, __FUNCTION__, __LINE__, __VA_ARGS__)
+
   // Memory Pooling
+
+  #define GFX_INVALID_ID UINT32_MAX
 
   #define GFX_POOL_MAX_CHUNKS 1024
 
@@ -168,10 +213,6 @@ uint32_t _gfx_pool_alloc(_gfx_mem_pool_t *mp) {
   return id;
 }
 
-bool _gfx_is_valid_alloc_id(uint32_t id) {
-  return id > 0 && id < UINT32_MAX;
-}
-
 void _gfx_pool_free(_gfx_mem_pool_t *mp, uint32_t id) {
   if (id >= mp->size || !mp->alive[id])
     return;
@@ -184,7 +225,35 @@ void *_gfx_pool_ptr(_gfx_mem_pool_t *mp, uint32_t id) {
   return (void *)mp->pool[id];
 }
 
+// Backend Specific Implementations
+
   #if defined(GFX_OPENGL_CORE)
+
+    #define GL_INVALID_TARGET 0
+GLenum _gfx_gl_target(const gfx_buffer_type type) {
+  switch (type) {
+  case GFX_TYPE_VERTEX:
+    return GL_VERTEX_ARRAY;
+  case GFX_TYPE_INDEX:
+    return GL_ELEMENT_ARRAY_BUFFER;
+  case GFX_TYPE_STORAGE:
+    return GL_SHADER_STORAGE_BUFFER;
+  }
+  return GL_INVALID_TARGET;
+}
+
+    #define GL_INVALID_USAGE 0
+GLenum _gfx_gl_usage(const gfx_buffer_usage usage) {
+  switch (usage) {
+  case GFX_USAGE_STATIC:
+    return GL_STATIC_DRAW;
+  case GFX_USAGE_DYNAMIC:
+    return GL_DYNAMIC_DRAW;
+  case GFX_USAGE_STREAM:
+    return GL_STREAM_DRAW;
+  }
+  return GL_INVALID_USAGE;
+}
 
 typedef struct _gfx_gl_buffer_t {
   size_t size;
@@ -198,17 +267,18 @@ typedef _gfx_gl_buffer_t _gfx_buffer_t;
 
   #if defined(GFX_VULKAN)
 
-typedef struct _gfx_gl_buffer_t {
+typedef struct _gfx_vulkan_buffer_t {
   size_t size;
   gfx_buffer_usage usage;
 
   // TODO: Vulkan specific buffer implementation
-} _gfx_gl_buffer_t;
-typedef _gfx_gl_buffer_t _gfx_buffer_t;
+} _gfx_vulkan_buffer_t;
+typedef _gfx_vulkan_buffer_t _gfx_buffer_t;
 
   #endif
 
-typedef _gfx_gl_buffer_t _gfx_buffer_t;
+
+// Global GFX State
 
 typedef struct _gfx_state_t {
   _gfx_mem_pool_t pool_buffers;
@@ -216,39 +286,13 @@ typedef struct _gfx_state_t {
 } _gfx_state_t;
 static _gfx_state_t _gfx;
 
-  // Backend Implementation - OpenGL Core 3.3
-
-  #define GL_INVALID_TARGET 0
-GLenum _gfx_gl_target(const gfx_buffer_type type) {
-  switch (type) {
-  case GFX_TYPE_VERTEX:
-    return GL_VERTEX_ARRAY;
-  case GFX_TYPE_INDEX:
-    return GL_ELEMENT_ARRAY_BUFFER;
-  case GFX_TYPE_STORAGE:
-    return GL_SHADER_STORAGE_BUFFER;
-  }
-  return GL_INVALID_TARGET;
-}
-
-  #define GL_INVALID_USAGE 0
-GLenum _gfx_gl_usage(const gfx_buffer_usage usage) {
-  switch (usage) {
-  case GFX_USAGE_STATIC:
-    return GL_STATIC_DRAW;
-  case GFX_USAGE_DYNAMIC:
-    return GL_DYNAMIC_DRAW;
-  case GFX_USAGE_STREAM:
-    return GL_STREAM_DRAW;
-  }
-  return GL_INVALID_USAGE;
-}
 
 // GFX Buffers
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_buffers);
-  if (_gfx_is_valid_alloc_id(id)) {
+
+  if (id != GFX_INVALID_ID) {
     _gfx_buffer_t *handle =
       (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, id);
 
@@ -269,6 +313,9 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
     handle->size   = desc->size;
     handle->usage  = desc->usage;
 
+    // printf("gl_buf: %i\n", gl_buf);
+    _GFX_LOG_SUCCESS("gl_buf: %i\n", gl_buf);
+
   #elif defined(GFX_VULKAN)
         // TODO
   #endif
@@ -276,20 +323,30 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
   return (gfx_buffer){.id = id};
 }
 
+bool gfx_is_valid_buf(const gfx_buffer *buf) {
+  return buf->id != GFX_INVALID_ID;
+}
+
 // GFX Shaders
+
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
   uint32_t id = _gfx_pool_alloc(&_gfx.shader_buffers);
-  if (_gfx_is_valid_alloc_id(id)) {
+  if (id != GFX_INVALID_ID) {
     _gfx_buffer_t *handle =
       (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.shader_buffers, id);
 
   #if defined(GFX_OPENGL_CORE)
+
 
   #elif defined(GFX_VULKAN)
         // TODO
   #endif
   }
   return (gfx_shader){.id = id};
+}
+
+bool gfx_is_valid_shader(const gfx_shader *shader) {
+  return shader->id != GFX_INVALID_ID;
 }
 
 // GFX Initialization
@@ -316,6 +373,7 @@ void gfx_init(const gfx_config *cfg) {
 }
 
 // GFX Shutdown
+
 void _gfx_shut_backend() {
   for (uint32_t i = 0; i < _gfx.pool_buffers.size; i++) {
     if (!_gfx.pool_buffers.alive[i])
