@@ -2,15 +2,15 @@
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
 
+#define GFX_IMPL
+#define GFX_OPENGL_CORE
+#include "gfx.h"
+
 #include <glad/glad.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <vecmath.h>
-
-#define GFX_IMPL
-#define GFX_OPENGL_CORE
-#include "gfx.h"
 
 static void error_callback(int error, const char *description) {
   (void)error;
@@ -53,14 +53,16 @@ int main(void) {
 
   glfwSwapInterval(1);
 
+  const int sample_count = 4;
+
   gfx_init(&(gfx_config){
     .env =
       {
-        .glcore =
+        .opengl =
           {
             .color_format = GFX_PIXELFORMAT_RGBA8,
             .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-            .sample_count = 4,
+            .sample_count = sample_count,
           },
       },
   });
@@ -78,48 +80,64 @@ int main(void) {
     .data  = vertices,
     .size  = sizeof(vertices),
     .type  = GFX_TYPE_VERTEX,
-    .usage = GFX_USAGE_DYNAMIC,
+    .usage = GFX_USAGE_STATIC,
   });
   (void)vbuf;
 
   gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
-      .vert = 
-    "#version 330 core\n"
-    "layout (location = 0) in vec3 aPos;\n"
-    "layout (location = 1) in vec4 aCol;\n"
-    "out vec4 color;\n"
-    "void main()\n"
-    "{\n"
-    "   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n"
-    "   color = aCol;\n"
-    "}\0", 
-      .frag = 
-    "#version 330 core\n"
-    "in vec4 color;\n"
-    "out vec4 FragColor;\n"
-    "void main()\n"
-    "{\n"
-    "   FragColor = color;\n"
-    "}\n\0",
+    .vert = "#version 330 core\n"
+            "layout (location = 0) in vec3 aPos;\n"
+            "layout (location = 1) in vec4 aCol;\n"
+            "out vec4 color;\n"
+            "void main()\n"
+            "{\n"
+            "   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n"
+            "   color = aCol;\n"
+            "}\0",
+    .frag = "#version 330 core\n"
+            "in vec4 color;\n"
+            "out vec4 FragColor;\n"
+            "void main()\n"
+            "{\n"
+            "   FragColor = color;\n"
+            "}\n\0",
   });
 
-    // gfx_bindings bindings = {
-    //   .vertex_buffers[0] = vbuf,
-    // };
+  gfx_bindings bindings = {
+    .vertex_buffer = vbuf,
+  };
 
-  gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc) { 
-      .shader = shader,
+  gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .shader = shader,
+    .attributes =
+      {
+        [0].format = GFX_VFORMAT_VEC3,
+        [1].format = GFX_VFORMAT_VEC4,
+      },
   });
   (void)pipeline;
 
-  while (!glfwWindowShouldClose(window)) {
+  gfx_pass pass = {
+    .width        = 0,
+    .height       = 0,
+    .color_format = GFX_PIXELFORMAT_RGBA8,
+    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+    .sample_count = sample_count,
+    .swapchain    = {.opengl = {.framebuffer = 0}},
+  };
 
-    // gfx_begin_pass(glfw_swapchain());
-    // gfx_apply_pipeline(pipeline);
-    // gfx_apply_bindings(bindings);
-    // gfx_draw(0, 3, 1);
-    // gfx_end_pass();
-    // gfx_commit();
+  // Here we allocate using arena to free
+
+  while (!glfwWindowShouldClose(window)) {
+    glfwGetFramebufferSize(window, &pass.width, &pass.height);
+
+    gfx_begin_pass(&pass);
+    gfx_use_pipeline(&pipeline);
+    gfx_use_bindings(&bindings);
+    gfx_draw(0, 3, 1);
+    gfx_end_pass(&pass);
+
+    gfx_flush();
 
     glfwSwapBuffers(window);
     glfwPollEvents();
