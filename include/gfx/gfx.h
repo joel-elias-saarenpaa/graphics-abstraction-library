@@ -22,12 +22,11 @@ typedef struct _gfx_shader {
   uint32_t id;
 } gfx_shader;
 
-// Public Types
+typedef struct _gfx_pipeline {
+  uint32_t id;
+} gfx_pipeline;
 
-typedef enum _gfx_backend {
-  GFX_BACKEND_OPENGLCORE,
-  GFX_BACKEND_VULKAN,
-} gfx_backend;
+// Public Types
 
 typedef enum _gfx_pixel_format {
   GFX_PIXELFORMAT_NONE,
@@ -51,24 +50,89 @@ typedef enum _gfx_pixel_format {
   GFX_PIXELFORMAT_SRGB8A8
 } gfx_pixel_format;
 
+typedef enum _gfx_face_winding {
+  GFX_FACEWIND_CCW,
+  GFX_FACEWIND_CW
+} gfx_face_winding;
+
+typedef enum _gfx_cull_mode {
+  GFX_CULL_NONE,
+  GFX_CULL_FRONT,
+  GFX_CULL_BACK
+} gfx_cull_mode;
+
+typedef enum _gfx_compare_func {
+  GFX_COMPARE_NEVER,
+  GFX_COMPARE_LESS,
+  GFX_COMPARE_EQUAL,
+  GFX_COMPARE_LEQUAL,
+  GFX_COMPARE_GREATER,
+  GFX_COMPARE_NEQUAL,
+  GFX_COMPARE_GEQUAL,
+  GFX_COMPARE_ALWAYS
+} gfx_compare_func;
+
+// vertex layout state
+// vertex attr state
+// stencil face state
+// color target state
+
+typedef struct _gfx_depth {
+  gfx_compare_func compare_func;
+  gfx_pixel_format pixel_format;
+  bool is_write;
+} gfx_depth;
+
+typedef enum _gfx_blend_factor {
+  GFX_BLEND_ZERO,
+  GFX_BLEND_ONE,
+  GFX_BLEND_SRC_COLOR,
+  GFX_BLEND_ONE_MINUS_SRC_COLOR,
+  GFX_BLEND_SRC_ALPHA,
+  GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+  GFX_BLEND_DST_COLOR,
+  GFX_BLEND_ONE_MINUS_DST_COLOR,
+  GFX_BLEND_DST_ALPHA,
+  GFX_BLEND_ONE_MINUS_DST_ALPHA,
+  GFX_BLEND_SRC_ALPHA_SATURATED,
+  GFX_BLEND_BLEND_COLOR,
+  GFX_BLEND_ONE_MINUS_BLEND_COLOR,
+  GFX_BLEND_BLEND_ALPHA,
+  GFX_BLEND_ONE_MINUS_BLEND_ALPHA
+} gfx_blend_factor;
+
+typedef enum _gfx_blend_operation {
+  GFX_BLEND_ADD,
+  GFX_BLEND_SUBSTRACT,
+  GFX_BLEND_REVERSE_SUBSTRACT,
+  GFX_BLEND_MIN,
+  GFX_BLEND_MAX
+} gfx_blend_operation;
+
+typedef struct _gfx_blend {
+  gfx_blend_factor factor;
+  gfx_blend_operation operation;
+} gfx_blend;
+
 typedef struct _gfx_env_glcore {
   gfx_pixel_format color_format;
   gfx_pixel_format depth_format;
   uint16_t sample_count;
 } gfx_env_glcore;
 
-// typedef struct gfx_env_vulkan {
-// } gfx_env_vulkan;
+ typedef struct gfx_env_vulkan {
+  void *todo;
+ } gfx_env_vulkan;
 
 typedef struct _gfx_env {
   gfx_env_glcore glcore;
-  // gfx_env_vulkan vulkan;
+  gfx_env_vulkan vulkan;
 } gfx_env;
-
-
 
 typedef struct _gfx_config {
   uint16_t buffer_pool_size;
+  uint16_t shader_pool_size;
+  uint16_t pipeline_pool_size;
   gfx_env env;
 } gfx_config;
 
@@ -96,15 +160,21 @@ typedef struct _gfx_shader_desc {
   const char *frag;
 } gfx_shader_desc;
 
+typedef struct _gfx_pipeline_desc {
+  gfx_shader shader;
+
+} gfx_pipeline_desc;
+
 // Public API
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
 bool gfx_is_valid_buf(const gfx_buffer *buf);
 
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
-
 bool gfx_is_valid_shader(const gfx_shader *shader);
 
+gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc);
+bool gfx_is_valid_pipeline(const gfx_pipeline *pip);
 
 void gfx_init(const gfx_config *cfg);
 void gfx_shut();
@@ -341,11 +411,30 @@ typedef struct _gfx_gl_buffer_t {
 } _gfx_gl_buffer_t;
 typedef _gfx_gl_buffer_t _gfx_buffer_t;
 
-
 typedef struct _gfx_gl_shader_t {
   GLuint gl_program;
 } _gfx_gl_shader_t;
 typedef _gfx_gl_shader_t _gfx_shader_t;
+
+typedef struct _gfx_gl_pipeline_t {
+  gfx_shader shader; // or Gluint ??
+} _gfx_gl_pipeline_t;
+typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
+
+typedef struct _gfx_gl_state_t {
+  bool init;
+  _gfx_mem_pool_t pool_buffers;
+  _gfx_mem_pool_t pool_shaders;
+  _gfx_mem_pool_t pool_pipelines;
+
+  // OpenGL state
+  gfx_face_winding wind;
+  gfx_cull_mode cull;
+  gfx_depth depth;
+  gfx_blend blend;
+
+} _gfx_gl_state_t;
+typedef _gfx_gl_state_t _gfx_state_t;
 
   #endif
 
@@ -359,17 +448,25 @@ typedef struct _gfx_vulkan_buffer_t {
 } _gfx_vulkan_buffer_t;
 typedef _gfx_vulkan_buffer_t _gfx_buffer_t;
 
-  #endif
+typedef struct _gfx_vulkan_shader_t {
+  void *todo;
+  // TODO: Vulkan specific buffer implementation
+} _gfx_vulkan_shader_t;
+typedef _gfx_vulkan_shader_t _gfx_shader_t;
 
-
-// Global GFX State
-
-typedef struct _gfx_state_t {
+typedef struct _gfx_vulkan_state_t {
+  bool init;
   _gfx_mem_pool_t pool_buffers;
   _gfx_mem_pool_t pool_shaders;
-} _gfx_state_t;
-static _gfx_state_t _gfx;
+  _gfx_mem_pool_t pool_pipelines;
+} _gfx_gl_state_t;
+typedef _gfx_vulkan_state_t _gfx_state_t;
 
+  #endif
+
+// GFX State
+
+static _gfx_state_t _gfx;
 
 // GFX Buffers
 
@@ -474,6 +571,40 @@ bool gfx_is_valid_shader(const gfx_shader *shader) {
   return shader->id != GFX_INVALID_ID;
 }
 
+// GFX Pipelines
+
+gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_pipelines);
+  if (id != GFX_INVALID_ID) {
+    _gfx_pipeline_t *handle 
+        = (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, id);
+
+  #if defined(GFX_OPENGL_CORE)
+
+    
+
+    // primitive type
+    // depth
+    // stencil
+    // blend mode
+    // cull mode
+    // face winding
+    // sample count
+    // alpha to coverage (msaa)
+
+    handle->shader = desc->shader;
+
+  #elif defined(GFX_VULKAN)
+        // TODO
+  #endif
+  }
+  return (gfx_pipeline){.id = id};
+}
+
+bool gfx_is_valid_pipeline(const gfx_pipeline *p) {
+  return p->id != GFX_INVALID_ID;
+}
+
 // GFX Initialization
 
 void _gfx_init_backend(const gfx_config *cfg) {
@@ -485,16 +616,28 @@ void _gfx_init_backend(const gfx_config *cfg) {
 }
 
 void _gfx_init_mem_pools(const gfx_config *cfg) {
-  size_t pool_size = 128;
+  size_t buffer_pool_size = 128;
+  size_t shader_pool_size = 128;
+  size_t pipeline_pool_size = 128;
 
   if (cfg->buffer_pool_size > 0)
-    pool_size = cfg->buffer_pool_size;
+    buffer_pool_size = cfg->buffer_pool_size;
+  if (cfg->shader_pool_size > 0)
+    shader_pool_size = cfg->shader_pool_size;
+  if (cfg->pipeline_pool_size > 0)
+    pipeline_pool_size = cfg->pipeline_pool_size;
 
-  _gfx_mem_pool_init(&_gfx.pool_buffers, pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_shaders, pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_buffers, buffer_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_shaders, shader_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_pipelines, pipeline_pool_size);
 }
 
 void gfx_init(const gfx_config *cfg) {
+  if (_gfx.init) {
+    _GFX_LOG_ERR("GFX is already initialized.");
+    return;
+  }
+
   _gfx_init_mem_pools(cfg);
   _gfx_init_backend(cfg);
 }
@@ -530,13 +673,32 @@ void _gfx_shut_backend() {
 
   #endif
   }
+  for (uint32_t i = 0; i < _gfx.pool_pipelines.size; i++) {
+    if (!_gfx.pool_pipelines.alive[i])
+      continue;
+
+  #if defined(GFX_OPENGL_CORE)
+
+    //_gfx_pipeline_t *handle = (_gfx_pipeline_t *)_gfx.pool_pipelines.pool[i];
+
+  #elif defined(GFX_VULKAN)
+
+  #endif
+  }
 }
 
 void _gfx_shut_mem_pools() {
   _gfx_mem_pool_reset(&_gfx.pool_buffers);
+  _gfx_mem_pool_reset(&_gfx.pool_shaders);
+  _gfx_mem_pool_reset(&_gfx.pool_pipelines);
 }
 
 void gfx_shut() {
+  if (!_gfx.init) {
+    _GFX_LOG_ERR("Cannot shutdown GFX: GFX is not initialized");
+    return;
+  }
+
   _gfx_shut_backend();
   _gfx_shut_mem_pools();
 }

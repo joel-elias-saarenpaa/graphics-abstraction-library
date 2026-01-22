@@ -82,7 +82,6 @@ int main(void) {
   });
   (void)vbuf;
 
-
   gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
       .vert = 
     "#version 330 core\n"
@@ -104,11 +103,14 @@ int main(void) {
     "}\n\0",
   });
 
-   //gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
-  
-   // gfx_bindings bindings = {
-  //   .vertex_buffers[0] = vbuf,
-  // };
+    // gfx_bindings bindings = {
+    //   .vertex_buffers[0] = vbuf,
+    // };
+
+  gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc) { 
+      .shader = shader,
+  });
+  (void)pipeline;
 
   while (!glfwWindowShouldClose(window)) {
 
