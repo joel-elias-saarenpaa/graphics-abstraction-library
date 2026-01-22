@@ -82,12 +82,31 @@ int main(void) {
   });
   (void)vbuf;
 
-  gfx_shader shader = gfx_make_shader();
 
-  //
-  // gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
-  //
-  // gfx_bindings bindings = {
+  gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
+      .vert = 
+    "#version 330 core\n"
+    "layout (location = 0) in vec3 aPos;\n"
+    "layout (location = 1) in vec4 aCol;\n"
+    "out vec4 color;\n"
+    "void main()\n"
+    "{\n"
+    "   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n"
+    "   color = aCol;\n"
+    "}\0", 
+      .frag = 
+    "#version 330 core\n"
+    "in vec4 color;\n"
+    "out vec4 FragColor;\n"
+    "void main()\n"
+    "{\n"
+    "   FragColor = color;\n"
+    "}\n\0",
+  });
+
+   //gfx_pipeline pipeline = gfx_make_pipeline(shader, layout);
+  
+   // gfx_bindings bindings = {
   //   .vertex_buffers[0] = vbuf,
   // };
 

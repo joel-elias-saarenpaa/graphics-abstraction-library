@@ -145,15 +145,15 @@ typedef enum {
 static char *LOG_TYPE_STR[_GFX_LOG_LEVEL_LEN] = { 
     "DEBUG", 
     "SUCCESS", 
-    "WARN", 
-    "ERR",
+    "WARNING", 
+    "ERROR",
 };
 
 void _gfx_log(_gfx_log_level level, const char *func_name, uint32_t line,
   const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  printf("[%s] ", LOG_TYPE_STR[level]);
+  printf("[%s] [%s, %i] ", LOG_TYPE_STR[level], func_name, line);
   vfprintf(stdout, fmt, args);
   printf("\n");
   va_end(args);
@@ -229,11 +229,89 @@ void *_gfx_pool_ptr(_gfx_mem_pool_t *mp, uint32_t id) {
 
   #if defined(GFX_OPENGL_CORE)
 
+  #if defined(GFX_DEBUG)
+    void _gfx_check_gl_error(const char* func_name, uint32_t line) {
+      GLenum error_code;
+      while ((error_code = glGetError()) != GL_NO_ERROR) {
+        char *error;
+        switch (error_code) {
+        case GL_INVALID_ENUM:
+          error = "INVALID_ENUM";
+          break;
+        case GL_INVALID_VALUE:
+          error = "INVALID_VALUE";
+          break;
+        case GL_INVALID_OPERATION:
+          error = "INVALID_OPERATION";
+          break;
+        case GL_STACK_OVERFLOW:
+          error = "STACK_OVERFLOW";
+          break;
+        case GL_STACK_UNDERFLOW:
+          error = "STACK_UNDERFLOW";
+          break;
+        case GL_OUT_OF_MEMORY:
+          error = "OUT_OF_MEMORY";
+          break;
+        case GL_INVALID_FRAMEBUFFER_OPERATION:
+          error = "INVALID_FRAMEBUFFER_OPERATION";
+          break;
+        default:
+          error = "Unhandled error string";
+          break;
+        }
+
+        _GFX_LOG_ERR("[OpenGL][%s, %i] Code: %i, Str: %s", func_name, line, error_code, error);
+      }
+    }
+    #define _GFX_CHECK_GL_ERROR() _gfx_check_gl_error(__FUNCTION__, __LINE__)
+  
+    // E.g. status_code = GL_COMPILE_STATUS
+    void _gfx_check_gl_shader_error(
+      GLuint shader, GLenum status_code, const char *func_name, uint32_t line) {
+      int success;
+      char log_buffer[512];
+
+      glGetShaderiv(shader, status_code, &success);
+      _GFX_CHECK_GL_ERROR();
+      if (!success) {
+        glGetShaderInfoLog(shader, 512, NULL, log_buffer);
+        _GFX_CHECK_GL_ERROR();
+
+        _GFX_LOG_ERR("[OpenGL][%s, %i]\n    Shader Error: %i\n    Str: %s", func_name,
+          line, status_code, log_buffer);
+      };
+    }
+    #define _GFX_CHECK_GL_SHADER_ERROR(shader, status_code) _gfx_check_gl_shader_error(shader, status_code, __FUNCTION__, __LINE__)
+
+    void _gfx_check_gl_program_error(
+      GLuint prog, GLenum status_code, const char *func_name, uint32_t line) {
+      int success;
+      char log_buffer[512];
+
+      glGetProgramiv(prog, status_code, &success);
+      _GFX_CHECK_GL_ERROR();
+      if (!success) {
+        glGetProgramInfoLog(prog, 512, NULL, log_buffer);
+        _GFX_CHECK_GL_ERROR();
+
+        _GFX_LOG_ERR("[OpenGL][%s, %i]\n    Program Error: %i\n    Str: %s", func_name,
+          line, status_code, log_buffer);
+      };
+    }
+    #define _GFX_CHECK_GL_PROGRAM_ERROR(prog, status_code) _gfx_check_gl_program_error(prog, status_code, __FUNCTION__, __LINE__)
+
+
+  #else
+    #define _GFX_CHECK_GL_ERROR()
+    #define _GFX_CHECK_GL_SHADER_ERROR(shader, status_code)
+  #endif
+
     #define GL_INVALID_TARGET 0
 GLenum _gfx_gl_target(const gfx_buffer_type type) {
   switch (type) {
   case GFX_TYPE_VERTEX:
-    return GL_VERTEX_ARRAY;
+    return GL_ARRAY_BUFFER;
   case GFX_TYPE_INDEX:
     return GL_ELEMENT_ARRAY_BUFFER;
   case GFX_TYPE_STORAGE:
@@ -263,6 +341,12 @@ typedef struct _gfx_gl_buffer_t {
 } _gfx_gl_buffer_t;
 typedef _gfx_gl_buffer_t _gfx_buffer_t;
 
+
+typedef struct _gfx_gl_shader_t {
+  GLuint gl_program;
+} _gfx_gl_shader_t;
+typedef _gfx_gl_shader_t _gfx_shader_t;
+
   #endif
 
   #if defined(GFX_VULKAN)
@@ -282,7 +366,7 @@ typedef _gfx_vulkan_buffer_t _gfx_buffer_t;
 
 typedef struct _gfx_state_t {
   _gfx_mem_pool_t pool_buffers;
-  _gfx_mem_pool_t shader_buffers;
+  _gfx_mem_pool_t pool_shaders;
 } _gfx_state_t;
 static _gfx_state_t _gfx;
 
@@ -299,22 +383,29 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
   #if defined(GFX_OPENGL_CORE)
     GLuint gl_buf = 0;
     glGenBuffers(1, &gl_buf);
+    _GFX_CHECK_GL_ERROR();
 
     const GLenum gl_target = _gfx_gl_target(desc->type);
     const GLenum gl_usage  = _gfx_gl_usage(desc->usage);
 
     glBindBuffer(gl_target, gl_buf);
+    _GFX_CHECK_GL_ERROR();
+
     glBufferData(gl_target, desc->size, 0, gl_usage);
-    if (desc->data)
+    _GFX_CHECK_GL_ERROR();
+
+    if (desc->data) {
       glBufferSubData(gl_target, 0, desc->size, desc->data);
+      _GFX_CHECK_GL_ERROR();
+    }
     glBindBuffer(gl_target, 0);
+    _GFX_CHECK_GL_ERROR();
 
     handle->gl_buf = gl_buf;
     handle->size   = desc->size;
     handle->usage  = desc->usage;
 
-    // printf("gl_buf: %i\n", gl_buf);
-    _GFX_LOG_SUCCESS("gl_buf: %i\n", gl_buf);
+    _GFX_LOG_SUCCESS("gl_buf: %i", gl_buf);
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -330,13 +421,47 @@ bool gfx_is_valid_buf(const gfx_buffer *buf) {
 // GFX Shaders
 
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
-  uint32_t id = _gfx_pool_alloc(&_gfx.shader_buffers);
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_shaders);
   if (id != GFX_INVALID_ID) {
-    _gfx_buffer_t *handle =
-      (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.shader_buffers, id);
+    _gfx_shader_t *handle =
+      (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, id);
 
   #if defined(GFX_OPENGL_CORE)
 
+    _GFX_LOG_SUCCESS("_gfx_shader_t: %i", handle);
+
+    GLuint vert = glCreateShader(GL_VERTEX_SHADER);
+    _GFX_CHECK_GL_ERROR();
+    glShaderSource(vert, 1, &desc->vert, NULL);
+    _GFX_CHECK_GL_ERROR();
+    glCompileShader(vert);
+    _GFX_CHECK_GL_ERROR();
+    _GFX_CHECK_GL_SHADER_ERROR(vert, GL_COMPILE_STATUS);
+
+    GLuint frag = glCreateShader(GL_FRAGMENT_SHADER);
+    _GFX_CHECK_GL_ERROR();
+    glShaderSource(frag, 1, &desc->frag, NULL);
+    _GFX_CHECK_GL_ERROR();
+    glCompileShader(frag);
+    _GFX_CHECK_GL_ERROR();
+    _GFX_CHECK_GL_SHADER_ERROR(frag, GL_COMPILE_STATUS);
+
+    GLuint prog = glCreateProgram();
+    _GFX_CHECK_GL_ERROR();
+    glAttachShader(prog, vert);
+    _GFX_CHECK_GL_ERROR();
+    glAttachShader(prog, frag);
+    _GFX_CHECK_GL_ERROR();
+    glLinkProgram(prog);
+    _GFX_CHECK_GL_ERROR();
+    _GFX_CHECK_GL_PROGRAM_ERROR(prog, GL_LINK_STATUS);
+
+    glDeleteShader(vert);
+    _GFX_CHECK_GL_ERROR();
+    glDeleteShader(frag);
+    _GFX_CHECK_GL_ERROR();
+
+    handle->gl_program = prog;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -354,6 +479,7 @@ bool gfx_is_valid_shader(const gfx_shader *shader) {
 void _gfx_init_backend(const gfx_config *cfg) {
   (void)cfg;
   #ifdef GFX_OPENGL_CORE
+      _GFX_CHECK_GL_ERROR();
   #elif GFX_VULKAN
   #endif
 }
@@ -365,6 +491,7 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
     pool_size = cfg->buffer_pool_size;
 
   _gfx_mem_pool_init(&_gfx.pool_buffers, pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_shaders, pool_size);
 }
 
 void gfx_init(const gfx_config *cfg) {
@@ -383,6 +510,21 @@ void _gfx_shut_backend() {
 
     _gfx_buffer_t *handle = (_gfx_buffer_t *)_gfx.pool_buffers.pool[i];
     glDeleteBuffers(1, &handle->gl_buf);
+    _GFX_CHECK_GL_ERROR();
+
+  #elif defined(GFX_VULKAN)
+
+  #endif
+  }
+  for (uint32_t i = 0; i < _gfx.pool_shaders.size; i++) {
+    if (!_gfx.pool_shaders.alive[i])
+      continue;
+
+  #if defined(GFX_OPENGL_CORE)
+
+    _gfx_shader_t  *handle = (_gfx_shader_t*)_gfx.pool_shaders.pool[i];
+    glDeleteProgram(handle->gl_program);
+    _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
 
