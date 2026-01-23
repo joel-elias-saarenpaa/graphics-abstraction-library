@@ -3,7 +3,9 @@
 #include <stdint.h> // uint16_t
 
 #define GFX_IMPL
+#define GFX_DEBUG
 #define GFX_OPENGL_CORE
+// #define GFX_VULKAN
 #include "gfx.h"
 
 #include <glad/glad.h>
@@ -92,12 +94,14 @@ int main(void) {
             "{\n"
             "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
             "   color = v_col0;\n"
+            // "   color = vec4(v_col0.r,v_col0.g,v_col0.b,0);\n"
             "}\0",
     .frag = "#version 330 core\n"
             "in vec4 color;\n"
             "out vec4 FragColor;\n"
             "void main()\n"
             "{\n"
+            // "   FragColor = vec4(1,1,1,1);\n"
             "   FragColor = color;\n"
             "}\n\0",
     .attributes =
@@ -106,13 +110,11 @@ int main(void) {
           {
             .name   = "v_pos",
             .format = GFX_VERTEX_FORMAT_VEC3,
-            .offset = sizeof(float) * 3,
           },
         [1] =
           {
             .name   = "v_col0",
             .format = GFX_VERTEX_FORMAT_VEC4,
-            .offset = sizeof(float) * 4,
           },
       },
   });
@@ -128,19 +130,10 @@ int main(void) {
     // shader will be initialized with default values instead
     .attributes =
       {
-        [0] =
-          {
-            .name   = "v_pos",
-            .format = GFX_VERTEX_FORMAT_VEC3,
-            .offset = sizeof(float) * 3,
-          },
-        [1] =
-          {
-            .name   = "v_col0",
-            .format = GFX_VERTEX_FORMAT_VEC4,
-            .offset = sizeof(float) * 4,
-          },
+        [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
       },
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
   });
 
   gfx_pass pass = {

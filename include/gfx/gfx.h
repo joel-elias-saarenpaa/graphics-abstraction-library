@@ -12,9 +12,12 @@
 
 #include <vecmath.h>
 
-#define GFX_IMPL
-#define GFX_DEBUG
-#define GFX_OPENGL_CORE
+// #define GFX_IMPL
+// #define GFX_VULKAN
+
+// #define GFX_IMPL
+// #define GFX_DEBUG
+// #define GFX_OPENGL_CORE
 
 // Compile-time constants
 enum {
@@ -178,19 +181,30 @@ typedef enum _gfx_vertex_step {
   GFX_VERTEXSTEP_PER_INSTANCE,
 } gfx_vertex_step;
 
+typedef enum _gfx_primitive_type {
+  GFX_PRIMITIVE_INVALID,
+  GFX_PRIMITIVE_POINTS,
+  GFX_PRIMITIVE_LINES,
+  GFX_PRIMITIVE_LINE_STRIP,
+  GFX_PRIMITIVE_TRIANGLES,
+  GFX_PRIMITIVE_TRIANGLE_STRIP,
+} gfx_primitive_type;
+
 typedef struct _gfx_vertex_layout {
   int stride;
   gfx_vertex_step step_func;
   int step_rate;
 } gfx_vertex_layout;
 
-typedef struct _gfx_vertex_attribute {
+typedef struct _gfx_vertex_shader_attribute {
   const char *name; // Temporary solution, until there is a system to
                     // automatically map these
   gfx_vertex_format format;
-  int offset;
-  int buffer_index;
-} gfx_vertex_attribute;
+} gfx_vertex_shader_attribute;
+
+typedef struct _gfx_vertex_pipeline_attribute {
+  gfx_vertex_format format;
+} gfx_vertex_pipeline_attribute;
 
 typedef struct _gfx_opengl_swapchain {
   uint32_t framebuffer;
@@ -226,13 +240,14 @@ typedef struct _gfx_buffer_desc {
 typedef struct _gfx_shader_desc {
   const char *vert;
   const char *frag;
-  gfx_vertex_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  gfx_vertex_shader_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
 } gfx_shader_desc;
 
 typedef struct _gfx_pipeline_desc {
   gfx_shader shader;
   gfx_vertex_layout buffers[GFX_MAX_VERTEXBUFFER_BINDSLOTS];
-  gfx_vertex_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  gfx_vertex_pipeline_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  gfx_primitive_type primitive;
 } gfx_pipeline_desc;
 
 // Public API
@@ -302,8 +317,6 @@ void _gfx_log(_gfx_log_level level, const char *func_name, uint32_t line,
   printf("\n");
   va_end(args);
 }
-
-  // _GFX_LOG_SUCCESS("_gfx_shader_t: %i", handle);
 
   #define _GFX_LOG_DEBUG(...)                                                  \
     _gfx_log(_GFX_LOG_LEVEL_DEBUG, __FUNCTION__, __LINE__, __VA_ARGS__)
@@ -451,6 +464,7 @@ void _gfx_check_gl_program_error(
     #else
       #define _GFX_CHECK_GL_ERROR()
       #define _GFX_CHECK_GL_SHADER_ERROR(shader, status_code)
+      #define _GFX_CHECK_GL_PROGRAM_ERROR(program, status_code)
     #endif
 
     #define GL_INVALID_TARGET 0
@@ -520,6 +534,7 @@ typedef _gfx_gl_shader_t _gfx_shader_t;
 typedef struct _gfx_gl_pipeline_t {
   gfx_shader shader;
   gfx_gl_pipeline_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  GLenum gl_primitive;
 } _gfx_gl_pipeline_t;
 typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
 
@@ -559,12 +574,20 @@ typedef struct _gfx_vulkan_shader_t {
 } _gfx_vulkan_shader_t;
 typedef _gfx_vulkan_shader_t _gfx_shader_t;
 
+typedef struct _gfx_vulkan_pipeline_t {
+  gfx_shader shader;
+} _gfx_vulkan_pipeline_t;
+typedef _gfx_vulkan_pipeline_t _gfx_pipeline_t;
+
 typedef struct _gfx_vulkan_state_t {
   bool init;
   _gfx_mem_pool_t pool_buffers;
   _gfx_mem_pool_t pool_shaders;
   _gfx_mem_pool_t pool_pipelines;
-} _gfx_gl_state_t;
+
+  const gfx_pipeline *pipeline;
+
+} _gfx_vulkan_state_t;
 typedef _gfx_vulkan_state_t _gfx_state_t;
 
   #endif
@@ -576,11 +599,12 @@ static _gfx_state_t _gfx;
 // GFX Buffers
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
+  (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_buffers);
 
   if (id != GFX_INVALID_ID) {
-    _gfx_buffer_t *handle =
-      (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, id);
+    _gfx_buffer_t *buf = (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, id);
+    (void)buf;
 
   #if defined(GFX_OPENGL_CORE)
     GLuint gl_buf = 0;
@@ -589,23 +613,21 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
 
     const GLenum gl_target = _gfx_gl_target(desc->type);
     const GLenum gl_usage  = _gfx_gl_usage(desc->usage);
+    GLsizeiptr size        = desc->size;
+    const void *data       = desc->data;
 
     glBindBuffer(gl_target, gl_buf);
     _GFX_CHECK_GL_ERROR();
 
-    glBufferData(gl_target, desc->size, 0, gl_usage);
+    glBufferData(gl_target, size, data, gl_usage);
     _GFX_CHECK_GL_ERROR();
 
-    if (desc->data) {
-      glBufferSubData(gl_target, 0, desc->size, desc->data);
-      _GFX_CHECK_GL_ERROR();
-    }
     glBindBuffer(gl_target, 0);
     _GFX_CHECK_GL_ERROR();
 
-    handle->gl_buf = gl_buf;
-    handle->size   = desc->size;
-    handle->usage  = desc->usage;
+    buf->gl_buf = gl_buf;
+    buf->size   = desc->size;
+    buf->usage  = desc->usage;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -621,10 +643,12 @@ bool gfx_is_valid_buf(const gfx_buffer *buf) {
 // GFX Shaders
 
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
+  (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_shaders);
   if (id != GFX_INVALID_ID) {
     _gfx_shader_t *shader =
       (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, id);
+    (void)shader;
 
   #if defined(GFX_OPENGL_CORE)
 
@@ -664,15 +688,15 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       if (desc->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
         continue;
 
-      const gfx_vertex_attribute *attr = &desc->attributes[i];
-      const GLchar *attr_name          = attr->name;
+      const gfx_vertex_shader_attribute *attr = &desc->attributes[i];
+      const GLchar *attr_name                 = attr->name;
 
       GLint attr_loc = glGetAttribLocation(prog, attr_name);
       _GFX_CHECK_GL_ERROR();
 
-      shader->attributes[i].name     = attr_name;
-      shader->attributes[i].location = attr_loc;
       shader->attributes[i].format   = attr->format;
+      shader->attributes[i].location = attr_loc;
+      shader->attributes[i].name     = attr_name;
     }
 
     shader->gl_program = prog;
@@ -691,10 +715,12 @@ bool gfx_is_valid_shader(const gfx_shader *shader) {
 // GFX Pipelines
 
 gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
+  (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_pipelines);
   if (id != GFX_INVALID_ID) {
     _gfx_pipeline_t *pipeline =
       (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, id);
+    (void)pipeline;
 
   #if defined(GFX_OPENGL_CORE)
 
@@ -707,22 +733,40 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
     // sample count
     // alpha to coverage
 
-    pipeline->shader = desc->shader;
-
     // TODO: Implement sturct of arrays type alternative
-    // Array of structs -type stride:
+    // Array of structs -type stride (size of the entire vertex struct):
     GLsizei stride = 0;
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (desc->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
         continue;
-      stride += desc->attributes[i].offset;
+
+      switch (desc->attributes[i].format) {
+      case GFX_VERTEX_FORMAT_INVALID:
+        break;
+      case GFX_VERTEX_FORMAT_FLOAT:
+        stride += sizeof(float) * 1;
+        break;
+      case GFX_VERTEX_FORMAT_VEC2:
+        stride += sizeof(float) * 2;
+        break;
+      case GFX_VERTEX_FORMAT_VEC3:
+        stride += sizeof(float) * 3;
+        break;
+      case GFX_VERTEX_FORMAT_VEC4:
+        stride += sizeof(float) * 4;
+        break;
+      case GFX_VERTEX_FORMAT_INT:
+        stride += sizeof(int);
+        break;
+      }
     }
 
+    size_t offset = 0;
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (desc->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
         continue;
 
-      const gfx_vertex_attribute *attr = &desc->attributes[i];
+      const gfx_vertex_pipeline_attribute *attr = &desc->attributes[i];
 
       GLint size  = 0;        // Number of components, e.g. vec4 = 4 components
       GLenum type = GL_FLOAT; // E.g. GL_FLOAT
@@ -734,9 +778,7 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       // Byte offset of attribute, 0 = tightly packed
       // GLsizei stride = 0; Using array of structures for now...
 
-      // TODO:
-      // Offset to the first attribute in GL_ARRAY_BUFFER
-      const GLvoid *pointer = 0;
+      const GLvoid *pointer = (const void *)offset;
 
       switch (attr->format) {
       case GFX_VERTEX_FORMAT_INVALID:
@@ -744,22 +786,27 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       case GFX_VERTEX_FORMAT_FLOAT:
         size = 1;
         type = GL_FLOAT;
+        offset += sizeof(float) * 1;
         break;
       case GFX_VERTEX_FORMAT_VEC2:
         size = 2;
         type = GL_FLOAT;
+        offset += sizeof(float) * 2;
         break;
       case GFX_VERTEX_FORMAT_VEC3:
         size = 3;
         type = GL_FLOAT;
+        offset += sizeof(float) * 3;
         break;
       case GFX_VERTEX_FORMAT_VEC4:
         size = 4;
         type = GL_FLOAT;
+        offset += sizeof(float) * 4;
         break;
       case GFX_VERTEX_FORMAT_INT:
         size = 1;
         type = GL_INT;
+        offset += sizeof(int);
         break;
       }
 
@@ -771,7 +818,32 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       pipeline->attributes[i].pointer    = pointer;
 
       // TODO: divisor and step func
+    } // end of for loop
+
+    pipeline->shader = desc->shader;
+
+    GLenum primitive = GL_TRIANGLES;
+    GFX_ASSERT(desc->primitive != GFX_PRIMITIVE_INVALID);
+    switch (desc->primitive) {
+    case GFX_PRIMITIVE_INVALID:
+      break;
+    case GFX_PRIMITIVE_POINTS:
+      primitive = GL_POINTS;
+      break;
+    case GFX_PRIMITIVE_LINES:
+      primitive = GL_LINES;
+      break;
+    case GFX_PRIMITIVE_LINE_STRIP:
+      primitive = GL_LINE_STRIP;
+      break;
+    case GFX_PRIMITIVE_TRIANGLES:
+      primitive = GL_TRIANGLES;
+      break;
+    case GFX_PRIMITIVE_TRIANGLE_STRIP:
+      primitive = GL_TRIANGLE_STRIP;
+      break;
     }
+    pipeline->gl_primitive = primitive;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -787,6 +859,7 @@ bool gfx_is_valid_pipeline(const gfx_pipeline *p) {
 // GFX Rendering
 
 void gfx_begin_pass(const gfx_pass *pass) {
+  (void)pass;
   #if defined(GFX_OPENGL_CORE)
   // swapchain pass
 
@@ -817,6 +890,8 @@ void gfx_begin_pass(const gfx_pass *pass) {
   glClear(clear_bits);
   _GFX_CHECK_GL_ERROR();
 
+      // TODO: clear color
+
   #elif defined(GFX_VULKAN)
       // TODO
   #endif
@@ -828,8 +903,10 @@ void gfx_end_pass(const gfx_pass *pass) {
 }
 
 void gfx_use_pipeline(const gfx_pipeline *pip) {
+  (void)pip;
   #if defined(GFX_OPENGL_CORE)
-  // use shader
+
+  // TODO:
   // glDepthFunc
   // glDepthMask
   // glPolygonOffset
@@ -842,10 +919,10 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   // glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   // glEnable(GL_MULTISAMPLE);
 
-  _gfx_pipeline_t *handle =
+  _gfx_pipeline_t *pipeline =
     (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, pip->id);
   _gfx_shader_t *shader =
-    (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, handle->shader.id);
+    (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
 
   glUseProgram(shader->gl_program);
   _GFX_CHECK_GL_ERROR();
@@ -862,21 +939,25 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   }
 
   _gfx.pipeline = pip;
-
   #elif defined(GFX_VULKAN)
-      // TODO
+  // TODO
+
+  _gfx.pipeline = pip;
   #endif
 }
 
 void gfx_use_bindings(const gfx_bindings *binds) {
+  (void)binds;
+
   GFX_ASSERT(
     _gfx.pipeline); // Pipeline must be bound when calling gfx_use_bindings
 
   #if defined(GFX_OPENGL_CORE)
+
+  // TODO:
   // bind texture samplers
   // bind storage buffer and images
   // vertex attributes:
-  // - glEnableVertexAttribArray
   // - glVertexAttribDivisor
   // memory barriers
 
@@ -894,15 +975,12 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   glBindBuffer(GL_ARRAY_BUFFER, gl_vbuf);
   _GFX_CHECK_GL_ERROR();
 
-  // glVertexAttribPointer(attr_index, attr->size, attr->type,
-  // attr->normalized,
-  //   attr->stride, (const GLvoid *)(GLintptr)vb_offset);
-
   for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
     if (shader->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
       continue; // Do nothing with attributes that are not found in the shader
 
-    // Should the index be "i" or should I cache it?
+    // TODO:
+    // Should the index be "i" or should it be cached somehow?
     // How does this affect the vertex attribute orderer differences in shader
     // and pipeline creation?
 
@@ -917,9 +995,6 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     _GFX_CHECK_GL_ERROR();
   }
 
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-  _GFX_CHECK_GL_ERROR();
-
   #elif defined(GFX_VULKAN)
                     // TODO
   #endif
@@ -930,11 +1005,40 @@ void gfx_draw(
   (void)base_element;
   (void)num_elements;
   (void)num_instances;
+
+  GFX_ASSERT(_gfx.pipeline); // Pipeline must be bound when calling gfx_draw
+
+  _gfx_pipeline_t *pipeline =
+    (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, _gfx.pipeline->id);
+  (void)pipeline;
+
+  #if defined(GFX_OPENGL_CORE)
+      // https://wikis.khronos.org/opengl/Vertex_Rendering
+      // TODO: Primitive Restart
+
+    #if defined(GFX_DEBUG)
+
+  GLint bound_vbo = 0;
+  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &bound_vbo);
+  _GFX_CHECK_GL_ERROR();
+  GFX_ASSERT(bound_vbo != 0);
+
+    #endif
+
+  GLenum mode   = pipeline->gl_primitive;
+  GLint first   = base_element;
+  GLsizei count = num_elements;
+  glDrawArrays(mode, first, count);
+  _GFX_CHECK_GL_ERROR();
+
+  #elif defined(GFX_VULKAN)
+      // TODO
+  #endif
 }
 
 void gfx_flush() {
   #if defined(GFX_OPENGL_CORE)
-      // Disable vertex attributes
+      // Reset state
   #elif defined(GFX_VULKAN)
       // TODO
   #endif
@@ -944,7 +1048,7 @@ void gfx_flush() {
 
 void _gfx_init_backend(const gfx_config *cfg) {
   (void)cfg;
-  #ifdef GFX_OPENGL_CORE
+  #if defined(GFX_OPENGL_CORE)
   _GFX_CHECK_GL_ERROR();
 
   glGenVertexArrays(1, &_gfx.vao); // global mutable vertex array object
@@ -957,7 +1061,8 @@ void _gfx_init_backend(const gfx_config *cfg) {
 
       // glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); ?
 
-  #elif GFX_VULKAN
+  #elif defined(GFX_VULKAN)
+  // TODO
   #endif
 }
 
@@ -979,10 +1084,7 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
 }
 
 void gfx_init(const gfx_config *cfg) {
-  if (_gfx.init) {
-    _GFX_LOG_ERR("GFX is already initialized.");
-    return;
-  }
+  GFX_ASSERT(!_gfx.init);
 
   _gfx_init_mem_pools(cfg);
   _gfx_init_backend(cfg);
@@ -999,8 +1101,8 @@ void _gfx_shut_backend(void) {
 
   #if defined(GFX_OPENGL_CORE)
 
-    _gfx_buffer_t *handle = (_gfx_buffer_t *)_gfx.pool_buffers.pool[i];
-    glDeleteBuffers(1, &handle->gl_buf);
+    _gfx_buffer_t *buf = (_gfx_buffer_t *)_gfx.pool_buffers.pool[i];
+    glDeleteBuffers(1, &buf->gl_buf);
     _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
@@ -1015,8 +1117,8 @@ void _gfx_shut_backend(void) {
 
   #if defined(GFX_OPENGL_CORE)
 
-    _gfx_shader_t *handle = (_gfx_shader_t *)_gfx.pool_shaders.pool[i];
-    glDeleteProgram(handle->gl_program);
+    _gfx_shader_t *shader = (_gfx_shader_t *)_gfx.pool_shaders.pool[i];
+    glDeleteProgram(shader->gl_program);
     _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
@@ -1031,8 +1133,8 @@ void _gfx_shut_backend(void) {
 
   #if defined(GFX_OPENGL_CORE)
 
-        //_gfx_pipeline_t *handle = (_gfx_pipeline_t
-        //*)_gfx.pool_pipelines.pool[i];
+        // _gfx_pipeline_t *pipeline= (_gfx_pipeline_t
+        // *)_gfx.pool_pipelines.pool[i];
 
   #elif defined(GFX_VULKAN)
 
@@ -1059,10 +1161,7 @@ void _gfx_shut_mem_pools(void) {
 }
 
 void gfx_shut(void) {
-  if (!_gfx.init) {
-    _GFX_LOG_ERR("Cannot shutdown GFX: GFX is not initialized");
-    return;
-  }
+  GFX_ASSERT(_gfx.init);
 
   _gfx_shut_backend();
   _gfx_shut_mem_pools();
