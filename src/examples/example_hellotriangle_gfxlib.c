@@ -82,17 +82,16 @@ int main(void) {
     .type  = GFX_TYPE_VERTEX,
     .usage = GFX_USAGE_STATIC,
   });
-  (void)vbuf;
 
   gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 330 core\n"
-            "layout (location = 0) in vec3 aPos;\n"
-            "layout (location = 1) in vec4 aCol;\n"
+            "layout (location = 0) in vec3 v_pos;\n"
+            "layout (location = 1) in vec4 v_col0;\n"
             "out vec4 color;\n"
             "void main()\n"
             "{\n"
-            "   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n"
-            "   color = aCol;\n"
+            "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
+            "   color = v_col0;\n"
             "}\0",
     .frag = "#version 330 core\n"
             "in vec4 color;\n"
@@ -101,6 +100,21 @@ int main(void) {
             "{\n"
             "   FragColor = color;\n"
             "}\n\0",
+    .attributes =
+      {
+        [0] =
+          {
+            .name   = "v_pos",
+            .format = GFX_VERTEX_FORMAT_VEC3,
+            .offset = sizeof(float) * 3,
+          },
+        [1] =
+          {
+            .name   = "v_col0",
+            .format = GFX_VERTEX_FORMAT_VEC4,
+            .offset = sizeof(float) * 4,
+          },
+      },
   });
 
   gfx_bindings bindings = {
@@ -109,13 +123,25 @@ int main(void) {
 
   gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
     .shader = shader,
+    // We define attrributes here because the vertex buffer might not have the
+    // same vertex layout as the shader, this is acceptable, because the
+    // shader will be initialized with default values instead
     .attributes =
       {
-        [0].format = GFX_VFORMAT_VEC3,
-        [1].format = GFX_VFORMAT_VEC4,
+        [0] =
+          {
+            .name   = "v_pos",
+            .format = GFX_VERTEX_FORMAT_VEC3,
+            .offset = sizeof(float) * 3,
+          },
+        [1] =
+          {
+            .name   = "v_col0",
+            .format = GFX_VERTEX_FORMAT_VEC4,
+            .offset = sizeof(float) * 4,
+          },
       },
   });
-  (void)pipeline;
 
   gfx_pass pass = {
     .width        = 0,
