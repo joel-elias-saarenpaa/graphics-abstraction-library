@@ -94,14 +94,12 @@ int main(void) {
             "{\n"
             "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
             "   color = v_col0;\n"
-            // "   color = vec4(v_col0.r,v_col0.g,v_col0.b,0);\n"
             "}\0",
     .frag = "#version 330 core\n"
             "in vec4 color;\n"
             "out vec4 FragColor;\n"
             "void main()\n"
             "{\n"
-            // "   FragColor = vec4(1,1,1,1);\n"
             "   FragColor = color;\n"
             "}\n\0",
     .attributes =
@@ -125,9 +123,6 @@ int main(void) {
 
   gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
     .shader = shader,
-    // We define attrributes here because the vertex buffer might not have the
-    // same vertex layout as the shader, this is acceptable, because the
-    // shader will be initialized with default values instead
     .attributes =
       {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
@@ -144,8 +139,6 @@ int main(void) {
     .sample_count = sample_count,
     .swapchain    = {.opengl = {.framebuffer = 0}},
   };
-
-  // Here we allocate using arena to free
 
   while (!glfwWindowShouldClose(window)) {
     glfwGetFramebufferSize(window, &pass.width, &pass.height);

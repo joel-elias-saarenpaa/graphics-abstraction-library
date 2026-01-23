@@ -12,13 +12,6 @@
 
 #include <vecmath.h>
 
-// #define GFX_IMPL
-// #define GFX_VULKAN
-
-// #define GFX_IMPL
-// #define GFX_DEBUG
-// #define GFX_OPENGL_CORE
-
 // Compile-time constants
 enum {
   GFX_MAX_VERTEX_ATTRIBUTES      = 16,
