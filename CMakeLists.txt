@@ -53,7 +53,19 @@ set(EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME example_gfxlib_hellotriangle)
 add_executable(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
     ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_hellotriangle.c
 )
-target_link_libraries(${EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME}
+target_link_libraries(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
+  PRIVATE ${GFX_LIB_NAME}
+  PRIVATE glfw
+  PRIVATE glad
+  PRIVATE vecmath
+)
+
+# Post Processing Example
+set(EXAMPLE_GFXLIB_POSTPROCESSING_NAME example_gfxlib_postprocessing)
+add_executable(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
+    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_postprocessing.c
+)
+target_link_libraries(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
   PRIVATE ${GFX_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
