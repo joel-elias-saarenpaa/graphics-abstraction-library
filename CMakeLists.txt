@@ -49,9 +49,9 @@ target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
 )
 
 # Hello Triangle Example
-set(EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME example_hellotriangle_gfxlib)
-add_executable(${EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME}
-    ${CMAKE_SOURCE_DIR}/src/examples/example_hellotriangle_gfxlib.c
+set(EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME example_gfxlib_hellotriangle)
+add_executable(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
+    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_hellotriangle.c
 )
 target_link_libraries(${EXAMPLE_HELLOTRIANGLE_GFXLIB_NAME}
   PRIVATE ${GFX_LIB_NAME}
