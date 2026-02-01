@@ -560,6 +560,13 @@ typedef struct _gfx_gl_image_t {
 } _gfx_gl_image_t;
 typedef _gfx_gl_image_t _gfx_image_t;
 
+typedef struct _gfx_gl_tex_view_t {
+  GLuint gl_tex_view;
+  // GLuint gl_msaa_render_buffer;
+  // GLuint gl_msaa_resolve_buffer;
+} _gfx_gl_tex_view_t;
+typedef _gfx_gl_tex_view_t _gfx_tex_view_t;
+
 typedef struct _gfx_gl_texture_view_t {
   GLuint gl_tex;
 } _gfx_gl_texture_view_t;
@@ -703,6 +710,117 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
 }
 
 // GFX Images
+
+static GLenum gfx_image_type_to_gl_target(int image_type, int is_msaa) {
+  if (is_msaa) {
+    switch (image_type) {
+    case GFX_IMAGETYPE_2D:
+      return GL_TEXTURE_2D_MULTISAMPLE;
+    case GFX_IMAGETYPE_ARRAY:
+      return GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+    default:
+      return 0;
+    }
+  } else {
+    switch (image_type) {
+    case GFX_IMAGETYPE_2D:
+      return GL_TEXTURE_2D;
+    case GFX_IMAGETYPE_CUBE:
+      return GL_TEXTURE_CUBE_MAP;
+    case GFX_IMAGETYPE_3D:
+      return GL_TEXTURE_3D;
+    case GFX_IMAGETYPE_ARRAY:
+      return GL_TEXTURE_2D_ARRAY;
+    default:
+      return 0;
+    }
+  }
+}
+
+static GLenum gfx_pixel_format_to_gl_internalformat(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+    return GL_R8;
+  case GFX_PIXELFORMAT_RG8:
+    return GL_RG8;
+  case GFX_PIXELFORMAT_RGBA8:
+    return GL_RGBA8;
+  case GFX_PIXELFORMAT_BGRA8:
+    return GL_RGBA8;
+  case GFX_PIXELFORMAT_R16F:
+    return GL_R16F;
+  case GFX_PIXELFORMAT_RG16F:
+    return GL_RG16F;
+  case GFX_PIXELFORMAT_RGBA16F:
+    return GL_RGBA16F;
+  case GFX_PIXELFORMAT_R32F:
+    return GL_R32F;
+  case GFX_PIXELFORMAT_RG32F:
+    return GL_RG32F;
+  case GFX_PIXELFORMAT_RGBA32F:
+    return GL_RGBA32F;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_DEPTH_COMPONENT24;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_DEPTH24_STENCIL8;
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_SRGB8_ALPHA8;
+  default:
+    return 0;
+  }
+}
+
+static GLenum gfx_pixel_format_to_gl_format(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+  case GFX_PIXELFORMAT_R16F:
+  case GFX_PIXELFORMAT_R32F:
+    return GL_RED;
+  case GFX_PIXELFORMAT_RG8:
+  case GFX_PIXELFORMAT_RG16F:
+  case GFX_PIXELFORMAT_RG32F:
+    return GL_RG;
+  case GFX_PIXELFORMAT_RGBA8:
+  case GFX_PIXELFORMAT_RGBA16F:
+  case GFX_PIXELFORMAT_RGBA32F:
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_RGBA;
+  case GFX_PIXELFORMAT_BGRA8:
+    return GL_BGRA;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_DEPTH_COMPONENT;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_DEPTH_STENCIL;
+  default:
+    return 0;
+  }
+}
+
+static GLenum gfx_pixel_format_to_gl_type(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+  case GFX_PIXELFORMAT_RG8:
+  case GFX_PIXELFORMAT_RGBA8:
+  case GFX_PIXELFORMAT_BGRA8:
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_UNSIGNED_BYTE;
+  case GFX_PIXELFORMAT_R16F:
+  case GFX_PIXELFORMAT_RG16F:
+  case GFX_PIXELFORMAT_RGBA16F:
+    return GL_HALF_FLOAT;
+  case GFX_PIXELFORMAT_R32F:
+  case GFX_PIXELFORMAT_RG32F:
+  case GFX_PIXELFORMAT_RGBA32F:
+    return GL_FLOAT;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_UNSIGNED_INT;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_UNSIGNED_INT_24_8;
+  default:
+    return 0;
+  }
+}
+
 gfx_image gfx_make_image(const gfx_image_desc *desc) {
   (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_images);
@@ -713,35 +831,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
     const bool is_msaa = desc->sample_count > 1;
 
-    GLenum target = 0;
-    if (is_msaa) {
-      // TODO: Add MSAA support
-      // switch (desc->type) {
-      // case GFX_IMAGETYPE_2D:
-      //   target = GL_TEXTURE_2D_MULTISAMPLE;
-      //   break;
-      // case GFX_IMAGETYPE_ARRAY:
-      //   target = GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
-      //   break;
-      // default:
-      //   target = 0;
-      // }
-    } else {
-      switch (desc->image_type) {
-      case GFX_IMAGETYPE_2D:
-        target = GL_TEXTURE_2D;
-        break;
-      case GFX_IMAGETYPE_CUBE:
-        target = GL_TEXTURE_CUBE_MAP;
-        break;
-      case GFX_IMAGETYPE_3D:
-        target = GL_TEXTURE_3D;
-        break;
-      case GFX_IMAGETYPE_ARRAY:
-        target = GL_TEXTURE_2D_ARRAY;
-        break;
-      }
-    }
+    GLenum target = gfx_image_type_to_gl_target(desc->image_type, is_msaa);
     GFX_ASSERT(target != 0);
 
     GLuint gl_tex = 0;
@@ -753,53 +843,8 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     glBindTexture(target, gl_tex);
     _GFX_CHECK_GL_ERROR();
 
-    GLenum internalformat = 0;
-    switch (desc->pixel_format) {
-    case GFX_PIXELFORMAT_INVALID:
-    case GFX_PIXELFORMAT_NONE:
-      internalformat = 0; // no storage
-      break;
-    case GFX_PIXELFORMAT_R8:
-      internalformat = GL_R8;
-      break;
-    case GFX_PIXELFORMAT_RG8:
-      internalformat = GL_RG8;
-      break;
-    case GFX_PIXELFORMAT_RGBA8:
-      internalformat = GL_RGBA8;
-      break;
-    case GFX_PIXELFORMAT_BGRA8:
-      internalformat =
-        GL_RGBA8; // GL doesn't have BGRA8 internal format in core
-      break;
-    case GFX_PIXELFORMAT_R16F:
-      internalformat = GL_R16F;
-      break;
-    case GFX_PIXELFORMAT_RG16F:
-      internalformat = GL_RG16F;
-      break;
-    case GFX_PIXELFORMAT_RGBA16F:
-      internalformat = GL_RGBA16F;
-      break;
-    case GFX_PIXELFORMAT_R32F:
-      internalformat = GL_R32F;
-      break;
-    case GFX_PIXELFORMAT_RG32F:
-      internalformat = GL_RG32F;
-      break;
-    case GFX_PIXELFORMAT_RGBA32F:
-      internalformat = GL_RGBA32F;
-      break;
-    case GFX_PIXELFORMAT_DEPTH:
-      internalformat = GL_DEPTH_COMPONENT24; // or GL_DEPTH_COMPONENT32
-      break;
-    case GFX_PIXELFORMAT_DEPTH_STENCIL:
-      internalformat = GL_DEPTH24_STENCIL8; // standard packed format
-      break;
-    case GFX_PIXELFORMAT_SRGB8A8:
-      internalformat = GL_SRGB8_ALPHA8;
-      break;
-    }
+    GLenum internalformat =
+      gfx_pixel_format_to_gl_internalformat(desc->pixel_format);
     GFX_ASSERT(internalformat != 0);
 
     // TODO: Handle mips
@@ -810,6 +855,8 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     const GLsizei mip_height = desc->height;
     const GLsizei mip_depth  = num_slices;
 
+    // Allocating immutable image storage for deterministic behavior across the
+    // API, this is how the API works elsewhere (immutable pipelines etc.)
     if (is_msaa) {
       // TODO: Add MSAA support
 
@@ -835,79 +882,10 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       }
     }
 
-    GLenum format = 0;
-    switch (desc->pixel_format) {
-    case GFX_PIXELFORMAT_INVALID:
-    case GFX_PIXELFORMAT_NONE:
-      format = 0; // no format
-      break;
-    case GFX_PIXELFORMAT_R8:
-    case GFX_PIXELFORMAT_R16F:
-    case GFX_PIXELFORMAT_R32F:
-      format = GL_RED;
-      break;
-    case GFX_PIXELFORMAT_RG8:
-    case GFX_PIXELFORMAT_RG16F:
-    case GFX_PIXELFORMAT_RG32F:
-      format = GL_RG;
-      break;
-    case GFX_PIXELFORMAT_RGBA8:
-    case GFX_PIXELFORMAT_RGBA16F:
-    case GFX_PIXELFORMAT_RGBA32F:
-    case GFX_PIXELFORMAT_SRGB8A8:
-      format = GL_RGBA;
-      break;
-    case GFX_PIXELFORMAT_BGRA8:
-      format = GL_BGRA; // GL_EXT_texture_format BGRA
-      break;
-    case GFX_PIXELFORMAT_DEPTH:
-      format = GL_DEPTH_COMPONENT;
-      break;
-    case GFX_PIXELFORMAT_DEPTH_STENCIL:
-      format = GL_DEPTH_STENCIL;
-      break;
-    }
+    GLenum format = gfx_pixel_format_to_gl_format(desc->pixel_format);
     GFX_ASSERT(format != 0);
 
-    GLenum type = 0;
-    switch (desc->pixel_format) {
-    case GFX_PIXELFORMAT_INVALID:
-    case GFX_PIXELFORMAT_NONE:
-      type = 0; // no type
-      break;
-
-    // 8-bit unsigned normalized formats
-    case GFX_PIXELFORMAT_R8:
-    case GFX_PIXELFORMAT_RG8:
-    case GFX_PIXELFORMAT_RGBA8:
-    case GFX_PIXELFORMAT_BGRA8:
-    case GFX_PIXELFORMAT_SRGB8A8:
-      type = GL_UNSIGNED_BYTE;
-      break;
-
-    // 16-bit float
-    case GFX_PIXELFORMAT_R16F:
-    case GFX_PIXELFORMAT_RG16F:
-    case GFX_PIXELFORMAT_RGBA16F:
-      type = GL_HALF_FLOAT; // GL 3.0+ or GL_ARB_half_float_pixel
-      break;
-
-    // 32-bit float
-    case GFX_PIXELFORMAT_R32F:
-    case GFX_PIXELFORMAT_RG32F:
-    case GFX_PIXELFORMAT_RGBA32F:
-      type = GL_FLOAT;
-      break;
-
-    // Depth formats
-    case GFX_PIXELFORMAT_DEPTH:
-      type = GL_UNSIGNED_INT; // typically GL_DEPTH_COMPONENT24 or 32
-      break;
-
-    case GFX_PIXELFORMAT_DEPTH_STENCIL:
-      type = GL_UNSIGNED_INT_24_8; // packed depth-stencil
-      break;
-    }
+    GLenum type = gfx_pixel_format_to_gl_type(desc->pixel_format);
     GFX_ASSERT(type != 0);
 
     const GLvoid *data = (GLvoid *)desc->data;
@@ -915,12 +893,10 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     // TODO: Handle mip-mapping for(int mip_index...)
     const int mip_index = 0;
     const GLint level   = mip_index;
-    const GLint border  = 0;
 
     // TODO: Handle texture compression
 
     if (data) {
-
       GLint xoffset = 0;
       GLint yoffset = 0;
       GLint zoffset = 0;
@@ -975,8 +951,43 @@ gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc) {
   #if defined(GFX_OPENGL_CORE)
 
   if (id != GFX_INVALID_ID) {
-    // _gfx_image_t *img = (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images,
-    // id);
+    _gfx_tex_view_t *view =
+      (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, id);
+
+    _gfx_image_t *img =
+      (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, desc->image.id);
+
+    GLuint gl_tex_view = 0;
+    glGenTextures(1, &gl_tex_view);
+    _GFX_CHECK_GL_ERROR();
+    GFX_ASSERT(gl_tex_view != 0);
+
+    GLenum internalformat =
+      gfx_pixel_format_to_gl_internalformat(img->pixel_format);
+    GFX_ASSERT(internalformat != 0);
+
+    // https://wikis.khronos.org/opengl/GLAPI/glTextureView
+
+    GLenum target      = img->target;
+    GLuint origtexture = img->gl_tex;
+
+    // TODO: Implement proper values and mip-mapping, 1 is used for a
+    // placeholder for textures that dont have mip-maps
+
+    // Specifies lowest level of detail of the view.
+    GLuint minlevel = 0;
+    // Specifies the number of levels of detail to include in the view.
+    GLuint numlevels = 1;
+    // Specifies the index of the first layer to include in the view.
+    GLuint minlayer = 0;
+    // Specifies the number of layers to include in the view.
+    GLuint numlayers = 1;
+
+    glTextureView(gl_tex_view, target, origtexture, internalformat, minlevel,
+      numlevels, minlayer, numlayers);
+    _GFX_CHECK_GL_ERROR();
+
+    view->gl_tex_view = gl_tex_view;
   }
 
   #elif defined(GFX_VULKAN)
