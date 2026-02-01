@@ -6,6 +6,10 @@
   #define GFX_ASSERT(condition) assert(condition)
 #endif
 
+#define GFX_IMPL
+#define GFX_DEBUG
+#define GFX_OPENGL_CORE
+
 #include <stddef.h>  // size_t
 #include <stdbool.h> // bool
 #include <stdint.h>  // uintXX_t
@@ -16,6 +20,8 @@
 enum {
   GFX_MAX_VERTEX_ATTRIBUTES      = 16,
   GFX_MAX_VERTEXBUFFER_BINDSLOTS = 8,
+  GFX_MAX_VIEW_BINDSLOTS         = 32,
+  GFX_MAX_SAMPLER_BINDSLOTS      = 12,
 };
 
 // Resource handles
@@ -31,6 +37,18 @@ typedef struct _gfx_shader {
 typedef struct _gfx_pipeline {
   uint32_t id;
 } gfx_pipeline;
+
+typedef struct _gfx_image {
+  uint32_t id;
+} gfx_image;
+
+typedef struct _gfx_view {
+  uint32_t id;
+} gfx_view;
+
+typedef struct _gfx_sampler {
+  uint32_t id;
+} gfx_sampler;
 
 // Public Types
 
@@ -56,6 +74,13 @@ typedef enum _gfx_pixel_format {
 
   GFX_PIXELFORMAT_SRGB8A8
 } gfx_pixel_format;
+
+typedef enum _gfx_image_type {
+  GFX_IMAGETYPE_2D,
+  GFX_IMAGETYPE_CUBE,
+  GFX_IMAGETYPE_3D,
+  GFX_IMAGETYPE_ARRAY,
+} gfx_image_type;
 
 typedef enum _gfx_face_winding {
   GFX_FACEWIND_INVALID,
@@ -143,6 +168,8 @@ typedef struct _gfx_env {
 
 typedef struct _gfx_config {
   uint16_t buffer_pool_size;
+  uint16_t image_pool_size;
+  uint16_t view_pool_size;
   uint16_t shader_pool_size;
   uint16_t pipeline_pool_size;
   gfx_env env;
@@ -159,6 +186,11 @@ typedef enum _gfx_buffer_usage {
   GFX_USAGE_DYNAMIC,
   GFX_USAGE_STREAM,
 } gfx_buffer_usage;
+
+typedef enum _gfx_filter {
+  GFX_FILTER_NEAREST,
+  GFX_FILTER_LINEAR,
+} gfx_filter;
 
 typedef enum _gfx_vertex_format {
   GFX_VERTEX_FORMAT_INVALID,
@@ -210,6 +242,8 @@ typedef struct _gfx_swapchain {
 typedef struct _gfx_bindings {
   gfx_buffer vertex_buffer;
   gfx_buffer index_buffer;
+  gfx_view views[GFX_MAX_VIEW_BINDSLOTS];
+  gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
 } gfx_bindings;
 
 typedef struct _gfx_pass {
@@ -243,16 +277,35 @@ typedef struct _gfx_pipeline_desc {
   gfx_primitive_type primitive;
 } gfx_pipeline_desc;
 
+typedef struct _gfx_image_desc {
+  const void *data;
+  size_t size;
+  int width;
+  int height;
+  int sample_count;
+  gfx_image_type image_type;
+  gfx_pixel_format pixel_format;
+} gfx_image_desc;
+
+typedef struct _gfx_texture_view_desc {
+  gfx_image image;
+} gfx_texture_view_desc;
+
+typedef struct _gfx_sampler_desc {
+  gfx_filter min_filter;
+  gfx_filter mag_filter;
+} gfx_sampler_desc;
+
 // Public API
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
-bool gfx_is_valid_buf(const gfx_buffer *buf);
+gfx_image gfx_make_image(const gfx_image_desc *desc);
 
+gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc);
+
+gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc);
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
-bool gfx_is_valid_shader(const gfx_shader *shader);
-
 gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc);
-bool gfx_is_valid_pipeline(const gfx_pipeline *pip);
 
 void gfx_begin_pass(const gfx_pass *pass);
 void gfx_end_pass(const gfx_pass *pass);
@@ -494,6 +547,24 @@ typedef struct _gfx_gl_buffer_t {
 } _gfx_gl_buffer_t;
 typedef _gfx_gl_buffer_t _gfx_buffer_t;
 
+typedef struct _gfx_gl_image_t {
+  int width;
+  int height;
+  gfx_image_type image_type;
+  // gfx_image_usage usage;
+  gfx_pixel_format pixel_format;
+  int sample_count;
+
+  GLenum target;
+  GLuint gl_tex;
+} _gfx_gl_image_t;
+typedef _gfx_gl_image_t _gfx_image_t;
+
+typedef struct _gfx_gl_texture_view_t {
+  GLuint gl_tex;
+} _gfx_gl_texture_view_t;
+typedef _gfx_gl_texture_view_t _gfx_texture_view_t;
+
 typedef struct _gfx_gl_shader_attribute {
   gfx_vertex_format format;
   GLuint location;
@@ -534,6 +605,8 @@ typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
 typedef struct _gfx_gl_state_t {
   bool init;
   _gfx_mem_pool_t pool_buffers;
+  _gfx_mem_pool_t pool_images;
+  _gfx_mem_pool_t pool_views;
   _gfx_mem_pool_t pool_shaders;
   _gfx_mem_pool_t pool_pipelines;
 
@@ -629,8 +702,291 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
   return (gfx_buffer){.id = id};
 }
 
-bool gfx_is_valid_buf(const gfx_buffer *buf) {
-  return buf->id != GFX_INVALID_ID;
+// GFX Images
+gfx_image gfx_make_image(const gfx_image_desc *desc) {
+  (void)desc;
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_images);
+  if (id != GFX_INVALID_ID) {
+
+  #if defined(GFX_OPENGL_CORE)
+    _gfx_image_t *img = (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, id);
+
+    const bool is_msaa = desc->sample_count > 1;
+
+    GLenum target = 0;
+    if (is_msaa) {
+      // TODO: Add MSAA support
+      // switch (desc->type) {
+      // case GFX_IMAGETYPE_2D:
+      //   target = GL_TEXTURE_2D_MULTISAMPLE;
+      //   break;
+      // case GFX_IMAGETYPE_ARRAY:
+      //   target = GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+      //   break;
+      // default:
+      //   target = 0;
+      // }
+    } else {
+      switch (desc->image_type) {
+      case GFX_IMAGETYPE_2D:
+        target = GL_TEXTURE_2D;
+        break;
+      case GFX_IMAGETYPE_CUBE:
+        target = GL_TEXTURE_CUBE_MAP;
+        break;
+      case GFX_IMAGETYPE_3D:
+        target = GL_TEXTURE_3D;
+        break;
+      case GFX_IMAGETYPE_ARRAY:
+        target = GL_TEXTURE_2D_ARRAY;
+        break;
+      }
+    }
+    GFX_ASSERT(target != 0);
+
+    GLuint gl_tex = 0;
+    glGenTextures(1, &gl_tex);
+    _GFX_CHECK_GL_ERROR();
+
+    GFX_ASSERT(gl_tex != 0);
+
+    glBindTexture(target, gl_tex);
+    _GFX_CHECK_GL_ERROR();
+
+    GLenum internalformat = 0;
+    switch (desc->pixel_format) {
+    case GFX_PIXELFORMAT_INVALID:
+    case GFX_PIXELFORMAT_NONE:
+      internalformat = 0; // no storage
+      break;
+    case GFX_PIXELFORMAT_R8:
+      internalformat = GL_R8;
+      break;
+    case GFX_PIXELFORMAT_RG8:
+      internalformat = GL_RG8;
+      break;
+    case GFX_PIXELFORMAT_RGBA8:
+      internalformat = GL_RGBA8;
+      break;
+    case GFX_PIXELFORMAT_BGRA8:
+      internalformat =
+        GL_RGBA8; // GL doesn't have BGRA8 internal format in core
+      break;
+    case GFX_PIXELFORMAT_R16F:
+      internalformat = GL_R16F;
+      break;
+    case GFX_PIXELFORMAT_RG16F:
+      internalformat = GL_RG16F;
+      break;
+    case GFX_PIXELFORMAT_RGBA16F:
+      internalformat = GL_RGBA16F;
+      break;
+    case GFX_PIXELFORMAT_R32F:
+      internalformat = GL_R32F;
+      break;
+    case GFX_PIXELFORMAT_RG32F:
+      internalformat = GL_RG32F;
+      break;
+    case GFX_PIXELFORMAT_RGBA32F:
+      internalformat = GL_RGBA32F;
+      break;
+    case GFX_PIXELFORMAT_DEPTH:
+      internalformat = GL_DEPTH_COMPONENT24; // or GL_DEPTH_COMPONENT32
+      break;
+    case GFX_PIXELFORMAT_DEPTH_STENCIL:
+      internalformat = GL_DEPTH24_STENCIL8; // standard packed format
+      break;
+    case GFX_PIXELFORMAT_SRGB8A8:
+      internalformat = GL_SRGB8_ALPHA8;
+      break;
+    }
+    GFX_ASSERT(internalformat != 0);
+
+    // TODO: Handle mips
+    const int num_mips   = 1;
+    const int num_slices = 1;
+
+    const GLsizei mip_width  = desc->width;
+    const GLsizei mip_height = desc->height;
+    const GLsizei mip_depth  = num_slices;
+
+    if (is_msaa) {
+      // TODO: Add MSAA support
+
+      // MSAA works only for array textures, not 3D textures
+      // switch(...)
+      // glTexStorage3DMultisample(...);
+    } else {
+      switch (desc->image_type) {
+      case GFX_IMAGETYPE_2D:
+      case GFX_IMAGETYPE_CUBE: // Cube maps are treated as 6 layers of a 2D
+                               // texture in OpenGL, "glTexStorage2D" allocates
+                               // all 6 automatically if target is
+                               // GL_TEXTURE_CUBE_MAP
+        glTexStorage2D(target, num_mips, internalformat, mip_width, mip_height);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      case GFX_IMAGETYPE_3D:
+      case GFX_IMAGETYPE_ARRAY: // Arrays are width * height * num_layers
+        glTexStorage3D(
+          target, num_mips, internalformat, mip_width, mip_height, mip_depth);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      }
+    }
+
+    GLenum format = 0;
+    switch (desc->pixel_format) {
+    case GFX_PIXELFORMAT_INVALID:
+    case GFX_PIXELFORMAT_NONE:
+      format = 0; // no format
+      break;
+    case GFX_PIXELFORMAT_R8:
+    case GFX_PIXELFORMAT_R16F:
+    case GFX_PIXELFORMAT_R32F:
+      format = GL_RED;
+      break;
+    case GFX_PIXELFORMAT_RG8:
+    case GFX_PIXELFORMAT_RG16F:
+    case GFX_PIXELFORMAT_RG32F:
+      format = GL_RG;
+      break;
+    case GFX_PIXELFORMAT_RGBA8:
+    case GFX_PIXELFORMAT_RGBA16F:
+    case GFX_PIXELFORMAT_RGBA32F:
+    case GFX_PIXELFORMAT_SRGB8A8:
+      format = GL_RGBA;
+      break;
+    case GFX_PIXELFORMAT_BGRA8:
+      format = GL_BGRA; // GL_EXT_texture_format BGRA
+      break;
+    case GFX_PIXELFORMAT_DEPTH:
+      format = GL_DEPTH_COMPONENT;
+      break;
+    case GFX_PIXELFORMAT_DEPTH_STENCIL:
+      format = GL_DEPTH_STENCIL;
+      break;
+    }
+    GFX_ASSERT(format != 0);
+
+    GLenum type = 0;
+    switch (desc->pixel_format) {
+    case GFX_PIXELFORMAT_INVALID:
+    case GFX_PIXELFORMAT_NONE:
+      type = 0; // no type
+      break;
+
+    // 8-bit unsigned normalized formats
+    case GFX_PIXELFORMAT_R8:
+    case GFX_PIXELFORMAT_RG8:
+    case GFX_PIXELFORMAT_RGBA8:
+    case GFX_PIXELFORMAT_BGRA8:
+    case GFX_PIXELFORMAT_SRGB8A8:
+      type = GL_UNSIGNED_BYTE;
+      break;
+
+    // 16-bit float
+    case GFX_PIXELFORMAT_R16F:
+    case GFX_PIXELFORMAT_RG16F:
+    case GFX_PIXELFORMAT_RGBA16F:
+      type = GL_HALF_FLOAT; // GL 3.0+ or GL_ARB_half_float_pixel
+      break;
+
+    // 32-bit float
+    case GFX_PIXELFORMAT_R32F:
+    case GFX_PIXELFORMAT_RG32F:
+    case GFX_PIXELFORMAT_RGBA32F:
+      type = GL_FLOAT;
+      break;
+
+    // Depth formats
+    case GFX_PIXELFORMAT_DEPTH:
+      type = GL_UNSIGNED_INT; // typically GL_DEPTH_COMPONENT24 or 32
+      break;
+
+    case GFX_PIXELFORMAT_DEPTH_STENCIL:
+      type = GL_UNSIGNED_INT_24_8; // packed depth-stencil
+      break;
+    }
+    GFX_ASSERT(type != 0);
+
+    const GLvoid *data = (GLvoid *)desc->data;
+
+    // TODO: Handle mip-mapping for(int mip_index...)
+    const int mip_index = 0;
+    const GLint level   = mip_index;
+    const GLint border  = 0;
+
+    // TODO: Handle texture compression
+
+    if (data) {
+
+      GLint xoffset = 0;
+      GLint yoffset = 0;
+      GLint zoffset = 0;
+
+      if (is_msaa) {
+        // TODO
+      } else {
+        switch (desc->image_type) {
+        case GFX_IMAGETYPE_2D:
+          glTexSubImage2D(target, level, xoffset, yoffset, mip_width,
+            mip_height, format, type, data);
+          _GFX_CHECK_GL_ERROR();
+          break;
+        case GFX_IMAGETYPE_CUBE:
+          // TODO
+          break;
+        case GFX_IMAGETYPE_3D:
+        case GFX_IMAGETYPE_ARRAY:
+          glTexSubImage3D(target, level, xoffset, yoffset, zoffset, mip_width,
+            mip_height, mip_depth, format, type, data);
+
+          _GFX_CHECK_GL_ERROR();
+          break;
+        }
+      }
+    }
+
+    glBindTexture(target, 0);
+    _GFX_CHECK_GL_ERROR();
+
+    img->sample_count = desc->sample_count;
+    img->pixel_format = desc->pixel_format;
+    img->image_type   = desc->image_type;
+    img->width        = desc->width;
+    img->height       = desc->height;
+
+    img->target = target;
+    img->gl_tex = gl_tex;
+
+  #elif defined(GFX_VULKAN)
+        // TODO
+  #endif
+  }
+
+  return (gfx_image){.id = id};
+}
+
+gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc) {
+  (void)desc;
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
+
+  #if defined(GFX_OPENGL_CORE)
+
+  if (id != GFX_INVALID_ID) {
+    // _gfx_image_t *img = (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images,
+    // id);
+  }
+
+  #elif defined(GFX_VULKAN)
+      // TODO
+  #endif
+  return (gfx_view){.id = id};
+}
+
+gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
+  (void)desc;
 }
 
 // GFX Shaders
@@ -699,10 +1055,6 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
   #endif
   }
   return (gfx_shader){.id = id};
-}
-
-bool gfx_is_valid_shader(const gfx_shader *shader) {
-  return shader->id != GFX_INVALID_ID;
 }
 
 // GFX Pipelines
@@ -843,10 +1195,6 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
   #endif
   }
   return (gfx_pipeline){.id = id};
-}
-
-bool gfx_is_valid_pipeline(const gfx_pipeline *p) {
-  return p->id != GFX_INVALID_ID;
 }
 
 // GFX Rendering
@@ -1061,17 +1409,29 @@ void _gfx_init_backend(const gfx_config *cfg) {
 
 void _gfx_init_mem_pools(const gfx_config *cfg) {
   size_t buffer_pool_size   = 128;
+  size_t image_pool_size    = 128;
+  size_t view_pool_size     = 128;
   size_t shader_pool_size   = 128;
   size_t pipeline_pool_size = 128;
 
   if (cfg->buffer_pool_size > 0)
     buffer_pool_size = cfg->buffer_pool_size;
+
+  if (cfg->image_pool_size > 0)
+    image_pool_size = cfg->image_pool_size;
+
+  if (cfg->view_pool_size > 0)
+    view_pool_size = cfg->view_pool_size;
+
   if (cfg->shader_pool_size > 0)
     shader_pool_size = cfg->shader_pool_size;
+
   if (cfg->pipeline_pool_size > 0)
     pipeline_pool_size = cfg->pipeline_pool_size;
 
   _gfx_mem_pool_init(&_gfx.pool_buffers, buffer_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_images, image_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_views, view_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_shaders, shader_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_pipelines, pipeline_pool_size);
 }
@@ -1149,6 +1509,8 @@ void _gfx_shut_backend(void) {
 
 void _gfx_shut_mem_pools(void) {
   _gfx_mem_pool_reset(&_gfx.pool_buffers);
+  _gfx_mem_pool_reset(&_gfx.pool_images);
+  _gfx_mem_pool_reset(&_gfx.pool_views);
   _gfx_mem_pool_reset(&_gfx.pool_shaders);
   _gfx_mem_pool_reset(&_gfx.pool_pipelines);
 }

@@ -71,3 +71,4 @@ target_link_libraries(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
   PRIVATE glad
   PRIVATE vecmath
 )
+

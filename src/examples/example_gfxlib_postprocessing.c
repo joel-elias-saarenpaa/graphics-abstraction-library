@@ -55,7 +55,7 @@ int main(void) {
 
   glfwSwapInterval(1);
 
-  const int sample_count = 4;
+  const int sample_count = 1;
 
   gfx_init(&(gfx_config){
     .env =
@@ -71,10 +71,14 @@ int main(void) {
 
   // clang-format off
   const float vertices[] = {
-      // positions            // colors
-       0.0f,  0.5f, 0.5f,     1.0f, 0.0f, 0.0f, 1.0f,
-       0.5f, -0.5f, 0.5f,     0.0f, 1.0f, 0.0f, 1.0f,
-      -0.5f, -0.5f, 0.5f,     0.0f, 0.0f, 1.0f, 1.0f
+    // positions          // colors (rgba)        // uvs
+    -0.5f, -0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   0.0f, 0.0f, // bottom-left
+     0.5f, -0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   1.0f, 0.0f, // bottom-right
+     0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   1.0f, 1.0f, // top-right
+
+    -0.5f, -0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   0.0f, 0.0f, // bottom-left
+     0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   1.0f, 1.0f, // top-right
+    -0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   0.0f, 1.0f,  // top-left
   };
   // clang-format on
 
@@ -85,10 +89,39 @@ int main(void) {
     .usage = GFX_USAGE_STATIC,
   });
 
+  // clang-format off
+  uint32_t pixels[4*4] = {
+    0xFFFFFFFF, 0x00000000, 0xFFFFFFFF, 0x00000000,
+    0x00000000, 0xFFFFFFFF, 0x00000000, 0xFFFFFFFF,
+    0xFFFFFFFF, 0x00000000, 0xFFFFFFFF, 0x00000000,
+    0x00000000, 0xFFFFFFFF, 0x00000000, 0xFFFFFFFF,
+  };
+  // clang-format on
+
+  gfx_image image = gfx_make_image(&(gfx_image_desc){
+    .data         = &pixels,
+    .size         = sizeof(pixels),
+    .width        = 4,
+    .height       = 4,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA8,
+    .sample_count = sample_count,
+  });
+
+  gfx_view texture_view = gfx_make_texture_view(&(gfx_texture_view_desc){
+    .image = image,
+  });
+
+  gfx_sampler sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter = GFX_FILTER_NEAREST,
+    .mag_filter = GFX_FILTER_NEAREST,
+  });
+
   gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 330 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec4 v_col0;\n"
+            "layout (location = 2) in vec4 v_texcoord0;\n"
             "out vec4 color;\n"
             "void main()\n"
             "{\n"
@@ -104,21 +137,16 @@ int main(void) {
             "}\n\0",
     .attributes =
       {
-        [0] =
-          {
-            .name   = "v_pos",
-            .format = GFX_VERTEX_FORMAT_VEC3,
-          },
-        [1] =
-          {
-            .name   = "v_col0",
-            .format = GFX_VERTEX_FORMAT_VEC4,
-          },
+        [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
       },
   });
 
   gfx_bindings bindings = {
     .vertex_buffer = vbuf,
+    .views[0]      = texture_view,
+    .samplers[0]   = sampler,
   };
 
   gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
@@ -127,9 +155,14 @@ int main(void) {
       {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
     .primitive = GFX_PRIMITIVE_TRIANGLES,
   });
+
+  gfx_swapchain swapchain = {
+    .opengl = {.framebuffer = 0},
+  };
 
   gfx_pass pass = {
     .width        = 0,
@@ -137,7 +170,7 @@ int main(void) {
     .color_format = GFX_PIXELFORMAT_RGBA8,
     .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
     .sample_count = sample_count,
-    .swapchain    = {.opengl = {.framebuffer = 0}},
+    .swapchain    = swapchain,
   };
 
   while (!glfwWindowShouldClose(window)) {
@@ -146,7 +179,7 @@ int main(void) {
     gfx_begin_pass(&pass);
     gfx_use_pipeline(&pipeline);
     gfx_use_bindings(&bindings);
-    gfx_draw(0, 3, 1);
+    gfx_draw(0, 6, 1);
     gfx_end_pass(&pass);
 
     gfx_flush();
