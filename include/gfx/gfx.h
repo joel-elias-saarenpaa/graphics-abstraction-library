@@ -20,6 +20,7 @@
 enum {
   GFX_MAX_VERTEX_ATTRIBUTES      = 16,
   GFX_MAX_VERTEXBUFFER_BINDSLOTS = 8,
+  GFX_MAX_COLOR_ATTACHMENTS      = 8,
   GFX_MAX_VIEW_BINDSLOTS         = 32,
   GFX_MAX_SAMPLER_BINDSLOTS      = 12,
 };
@@ -96,7 +97,6 @@ typedef enum _gfx_cull_mode {
 } gfx_cull_mode;
 
 typedef enum _gfx_compare_func {
-  GFX_COMPARE_INVALID,
   GFX_COMPARE_NEVER,
   GFX_COMPARE_LESS,
   GFX_COMPARE_EQUAL,
@@ -170,6 +170,7 @@ typedef struct _gfx_config {
   uint16_t buffer_pool_size;
   uint16_t image_pool_size;
   uint16_t view_pool_size;
+  uint16_t sampler_pool_size;
   uint16_t shader_pool_size;
   uint16_t pipeline_pool_size;
   gfx_env env;
@@ -191,6 +192,13 @@ typedef enum _gfx_filter {
   GFX_FILTER_NEAREST,
   GFX_FILTER_LINEAR,
 } gfx_filter;
+
+typedef enum _gfx_wrap {
+  GFX_WRAP_REPEAT,
+  GFX_WRAP_CLAMP_TO_EDGE,
+  GFX_WRAP_CLAMP_TO_BORDER,
+  GFX_WRAP_MIRRORED_REPEAT,
+} gfx_wrap;
 
 typedef enum _gfx_vertex_format {
   GFX_VERTEX_FORMAT_INVALID,
@@ -246,12 +254,20 @@ typedef struct _gfx_bindings {
   gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
 } gfx_bindings;
 
+typedef struct _gfx_attachments {
+  gfx_view colors[GFX_MAX_COLOR_ATTACHMENTS];
+  // gfx_view resolves[GFX_MAX_COLOR_ATTACHMENTS];
+  gfx_view depth_stencil;
+
+} gfx_attachments;
+
 typedef struct _gfx_pass {
   int width;
   int height;
   int sample_count;
   gfx_pixel_format color_format;
   gfx_pixel_format depth_format;
+  gfx_attachments attachments;
   gfx_swapchain swapchain;
 } gfx_pass;
 
@@ -287,13 +303,25 @@ typedef struct _gfx_image_desc {
   gfx_pixel_format pixel_format;
 } gfx_image_desc;
 
-typedef struct _gfx_texture_view_desc {
+typedef struct _gfx_image_view_desc {
   gfx_image image;
-} gfx_texture_view_desc;
+} gfx_image_view_desc;
 
 typedef struct _gfx_sampler_desc {
   gfx_filter min_filter;
   gfx_filter mag_filter;
+  gfx_filter mipmap_filter;
+  gfx_wrap wrap_u;
+  gfx_wrap wrap_v;
+  gfx_wrap wrap_w;
+  float min_lod;
+  float max_lod;
+  gfx_compare_func tex_compare;
+  uint32_t max_anistropy;
+
+  // wrap mode
+  // border color
+  // compare func
 } gfx_sampler_desc;
 
 // Public API
@@ -301,7 +329,8 @@ typedef struct _gfx_sampler_desc {
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
 gfx_image gfx_make_image(const gfx_image_desc *desc);
 
-gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc);
+gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc);
+gfx_view gfx_make_color_view(const gfx_image_view_desc *desc);
 
 gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc);
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
@@ -572,6 +601,16 @@ typedef struct _gfx_gl_texture_view_t {
 } _gfx_gl_texture_view_t;
 typedef _gfx_gl_texture_view_t _gfx_texture_view_t;
 
+typedef struct _gfx_gl_sampler_t {
+  gfx_filter min_filter;
+  gfx_filter mag_filter;
+  gfx_filter mipmap_filter;
+  // wrapping ...
+
+  GLuint gl_sampler;
+} _gfx_gl_sampler_t;
+typedef _gfx_gl_sampler_t _gfx_sampler_t;
+
 typedef struct _gfx_gl_shader_attribute {
   gfx_vertex_format format;
   GLuint location;
@@ -614,6 +653,7 @@ typedef struct _gfx_gl_state_t {
   _gfx_mem_pool_t pool_buffers;
   _gfx_mem_pool_t pool_images;
   _gfx_mem_pool_t pool_views;
+  _gfx_mem_pool_t pool_samplers;
   _gfx_mem_pool_t pool_shaders;
   _gfx_mem_pool_t pool_pipelines;
 
@@ -669,6 +709,186 @@ typedef _gfx_vulkan_state_t _gfx_state_t;
 
 static _gfx_state_t _gfx;
 
+  // API type to backend type helpers
+
+  #ifdef GFX_OPENGL_CORE
+static GLenum _gfx_image_type_to_gl_target(int image_type, int is_msaa) {
+  if (is_msaa) {
+    switch (image_type) {
+    case GFX_IMAGETYPE_2D:
+      return GL_TEXTURE_2D_MULTISAMPLE;
+    case GFX_IMAGETYPE_ARRAY:
+      return GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
+    default:
+      return 0;
+    }
+  } else {
+    switch (image_type) {
+    case GFX_IMAGETYPE_2D:
+      return GL_TEXTURE_2D;
+    case GFX_IMAGETYPE_CUBE:
+      return GL_TEXTURE_CUBE_MAP;
+    case GFX_IMAGETYPE_3D:
+      return GL_TEXTURE_3D;
+    case GFX_IMAGETYPE_ARRAY:
+      return GL_TEXTURE_2D_ARRAY;
+    default:
+      return 0;
+    }
+  }
+}
+
+static GLenum _gfx_pixel_format_to_gl_internalformat(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+    return GL_R8;
+  case GFX_PIXELFORMAT_RG8:
+    return GL_RG8;
+  case GFX_PIXELFORMAT_RGBA8:
+    return GL_RGBA8;
+  case GFX_PIXELFORMAT_BGRA8:
+    return GL_RGBA8;
+  case GFX_PIXELFORMAT_R16F:
+    return GL_R16F;
+  case GFX_PIXELFORMAT_RG16F:
+    return GL_RG16F;
+  case GFX_PIXELFORMAT_RGBA16F:
+    return GL_RGBA16F;
+  case GFX_PIXELFORMAT_R32F:
+    return GL_R32F;
+  case GFX_PIXELFORMAT_RG32F:
+    return GL_RG32F;
+  case GFX_PIXELFORMAT_RGBA32F:
+    return GL_RGBA32F;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_DEPTH_COMPONENT24;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_DEPTH24_STENCIL8;
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_SRGB8_ALPHA8;
+  default:
+    return 0;
+  }
+}
+
+static GLenum _gfx_pixel_format_to_gl_format(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+  case GFX_PIXELFORMAT_R16F:
+  case GFX_PIXELFORMAT_R32F:
+    return GL_RED;
+  case GFX_PIXELFORMAT_RG8:
+  case GFX_PIXELFORMAT_RG16F:
+  case GFX_PIXELFORMAT_RG32F:
+    return GL_RG;
+  case GFX_PIXELFORMAT_RGBA8:
+  case GFX_PIXELFORMAT_RGBA16F:
+  case GFX_PIXELFORMAT_RGBA32F:
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_RGBA;
+  case GFX_PIXELFORMAT_BGRA8:
+    return GL_BGRA;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_DEPTH_COMPONENT;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_DEPTH_STENCIL;
+  default:
+    return 0;
+  }
+}
+
+static GLenum _gfx_pixel_format_to_gl_type(int pixel_format) {
+  switch (pixel_format) {
+  case GFX_PIXELFORMAT_R8:
+  case GFX_PIXELFORMAT_RG8:
+  case GFX_PIXELFORMAT_RGBA8:
+  case GFX_PIXELFORMAT_BGRA8:
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return GL_UNSIGNED_BYTE;
+  case GFX_PIXELFORMAT_R16F:
+  case GFX_PIXELFORMAT_RG16F:
+  case GFX_PIXELFORMAT_RGBA16F:
+    return GL_HALF_FLOAT;
+  case GFX_PIXELFORMAT_R32F:
+  case GFX_PIXELFORMAT_RG32F:
+  case GFX_PIXELFORMAT_RGBA32F:
+    return GL_FLOAT;
+  case GFX_PIXELFORMAT_DEPTH:
+    return GL_UNSIGNED_INT;
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return GL_UNSIGNED_INT_24_8;
+  default:
+    return 0;
+  }
+}
+
+static GLenum _gfx_min_filter(gfx_filter min_filter, gfx_filter mipmap_filter) {
+  switch (min_filter) {
+  case GFX_FILTER_NEAREST: {
+    switch (mipmap_filter) {
+    case GFX_FILTER_NEAREST:
+      return GL_NEAREST_MIPMAP_NEAREST;
+    case GFX_FILTER_LINEAR:
+      return GL_NEAREST_MIPMAP_LINEAR;
+    }
+  }
+  case GFX_FILTER_LINEAR: {
+    switch (mipmap_filter) {
+    case GFX_FILTER_NEAREST:
+      return GL_LINEAR_MIPMAP_NEAREST;
+    case GFX_FILTER_LINEAR:
+      return GL_LINEAR_MIPMAP_LINEAR;
+    }
+  }
+  default:
+    return (GLenum)0;
+  }
+}
+
+static GLenum _gfx_mag_filter(gfx_filter mag_filter) {
+  return mag_filter == GFX_FILTER_NEAREST ? GL_NEAREST : GL_LINEAR;
+}
+
+static GLenum _gfx_gl_wrap(gfx_wrap w) {
+  switch (w) {
+  case GFX_WRAP_CLAMP_TO_EDGE:
+    return GL_CLAMP_TO_EDGE;
+  case GFX_WRAP_CLAMP_TO_BORDER:
+    return GL_CLAMP_TO_BORDER;
+  case GFX_WRAP_REPEAT:
+    return GL_REPEAT;
+  case GFX_WRAP_MIRRORED_REPEAT:
+    return GL_MIRRORED_REPEAT;
+  default:
+    return (GLenum)0;
+  }
+}
+
+static GLenum _gfx_gl_compare_func(gfx_compare_func compare) {
+  switch (compare) {
+  case GFX_COMPARE_NEVER:
+    return GL_NEVER;
+  case GFX_COMPARE_LESS:
+    return GL_LESS;
+  case GFX_COMPARE_EQUAL:
+    return GL_EQUAL;
+  case GFX_COMPARE_LEQUAL:
+    return GL_LEQUAL;
+  case GFX_COMPARE_GREATER:
+    return GL_GREATER;
+  case GFX_COMPARE_NEQUAL:
+    return GL_NOTEQUAL;
+  case GFX_COMPARE_GEQUAL:
+    return GL_GEQUAL;
+  case GFX_COMPARE_ALWAYS:
+    return GL_ALWAYS;
+  default:
+    return (GLenum)0;
+  }
+}
+
+  #endif // GFX_OPENGL_CORE
+
 // GFX Buffers
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
@@ -711,116 +931,6 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
 
 // GFX Images
 
-static GLenum gfx_image_type_to_gl_target(int image_type, int is_msaa) {
-  if (is_msaa) {
-    switch (image_type) {
-    case GFX_IMAGETYPE_2D:
-      return GL_TEXTURE_2D_MULTISAMPLE;
-    case GFX_IMAGETYPE_ARRAY:
-      return GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
-    default:
-      return 0;
-    }
-  } else {
-    switch (image_type) {
-    case GFX_IMAGETYPE_2D:
-      return GL_TEXTURE_2D;
-    case GFX_IMAGETYPE_CUBE:
-      return GL_TEXTURE_CUBE_MAP;
-    case GFX_IMAGETYPE_3D:
-      return GL_TEXTURE_3D;
-    case GFX_IMAGETYPE_ARRAY:
-      return GL_TEXTURE_2D_ARRAY;
-    default:
-      return 0;
-    }
-  }
-}
-
-static GLenum gfx_pixel_format_to_gl_internalformat(int pixel_format) {
-  switch (pixel_format) {
-  case GFX_PIXELFORMAT_R8:
-    return GL_R8;
-  case GFX_PIXELFORMAT_RG8:
-    return GL_RG8;
-  case GFX_PIXELFORMAT_RGBA8:
-    return GL_RGBA8;
-  case GFX_PIXELFORMAT_BGRA8:
-    return GL_RGBA8;
-  case GFX_PIXELFORMAT_R16F:
-    return GL_R16F;
-  case GFX_PIXELFORMAT_RG16F:
-    return GL_RG16F;
-  case GFX_PIXELFORMAT_RGBA16F:
-    return GL_RGBA16F;
-  case GFX_PIXELFORMAT_R32F:
-    return GL_R32F;
-  case GFX_PIXELFORMAT_RG32F:
-    return GL_RG32F;
-  case GFX_PIXELFORMAT_RGBA32F:
-    return GL_RGBA32F;
-  case GFX_PIXELFORMAT_DEPTH:
-    return GL_DEPTH_COMPONENT24;
-  case GFX_PIXELFORMAT_DEPTH_STENCIL:
-    return GL_DEPTH24_STENCIL8;
-  case GFX_PIXELFORMAT_SRGB8A8:
-    return GL_SRGB8_ALPHA8;
-  default:
-    return 0;
-  }
-}
-
-static GLenum gfx_pixel_format_to_gl_format(int pixel_format) {
-  switch (pixel_format) {
-  case GFX_PIXELFORMAT_R8:
-  case GFX_PIXELFORMAT_R16F:
-  case GFX_PIXELFORMAT_R32F:
-    return GL_RED;
-  case GFX_PIXELFORMAT_RG8:
-  case GFX_PIXELFORMAT_RG16F:
-  case GFX_PIXELFORMAT_RG32F:
-    return GL_RG;
-  case GFX_PIXELFORMAT_RGBA8:
-  case GFX_PIXELFORMAT_RGBA16F:
-  case GFX_PIXELFORMAT_RGBA32F:
-  case GFX_PIXELFORMAT_SRGB8A8:
-    return GL_RGBA;
-  case GFX_PIXELFORMAT_BGRA8:
-    return GL_BGRA;
-  case GFX_PIXELFORMAT_DEPTH:
-    return GL_DEPTH_COMPONENT;
-  case GFX_PIXELFORMAT_DEPTH_STENCIL:
-    return GL_DEPTH_STENCIL;
-  default:
-    return 0;
-  }
-}
-
-static GLenum gfx_pixel_format_to_gl_type(int pixel_format) {
-  switch (pixel_format) {
-  case GFX_PIXELFORMAT_R8:
-  case GFX_PIXELFORMAT_RG8:
-  case GFX_PIXELFORMAT_RGBA8:
-  case GFX_PIXELFORMAT_BGRA8:
-  case GFX_PIXELFORMAT_SRGB8A8:
-    return GL_UNSIGNED_BYTE;
-  case GFX_PIXELFORMAT_R16F:
-  case GFX_PIXELFORMAT_RG16F:
-  case GFX_PIXELFORMAT_RGBA16F:
-    return GL_HALF_FLOAT;
-  case GFX_PIXELFORMAT_R32F:
-  case GFX_PIXELFORMAT_RG32F:
-  case GFX_PIXELFORMAT_RGBA32F:
-    return GL_FLOAT;
-  case GFX_PIXELFORMAT_DEPTH:
-    return GL_UNSIGNED_INT;
-  case GFX_PIXELFORMAT_DEPTH_STENCIL:
-    return GL_UNSIGNED_INT_24_8;
-  default:
-    return 0;
-  }
-}
-
 gfx_image gfx_make_image(const gfx_image_desc *desc) {
   (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_images);
@@ -831,7 +941,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
     const bool is_msaa = desc->sample_count > 1;
 
-    GLenum target = gfx_image_type_to_gl_target(desc->image_type, is_msaa);
+    GLenum target = _gfx_image_type_to_gl_target(desc->image_type, is_msaa);
     GFX_ASSERT(target != 0);
 
     GLuint gl_tex = 0;
@@ -844,7 +954,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     _GFX_CHECK_GL_ERROR();
 
     GLenum internalformat =
-      gfx_pixel_format_to_gl_internalformat(desc->pixel_format);
+      _gfx_pixel_format_to_gl_internalformat(desc->pixel_format);
     GFX_ASSERT(internalformat != 0);
 
     // TODO: Handle mips
@@ -882,10 +992,10 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       }
     }
 
-    GLenum format = gfx_pixel_format_to_gl_format(desc->pixel_format);
+    GLenum format = _gfx_pixel_format_to_gl_format(desc->pixel_format);
     GFX_ASSERT(format != 0);
 
-    GLenum type = gfx_pixel_format_to_gl_type(desc->pixel_format);
+    GLenum type = _gfx_pixel_format_to_gl_type(desc->pixel_format);
     GFX_ASSERT(type != 0);
 
     const GLvoid *data = (GLvoid *)desc->data;
@@ -944,13 +1054,13 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
   return (gfx_image){.id = id};
 }
 
-gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc) {
+gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
   (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
 
+  if (id != GFX_INVALID_ID) {
   #if defined(GFX_OPENGL_CORE)
 
-  if (id != GFX_INVALID_ID) {
     _gfx_tex_view_t *view =
       (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, id);
 
@@ -963,7 +1073,7 @@ gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc) {
     GFX_ASSERT(gl_tex_view != 0);
 
     GLenum internalformat =
-      gfx_pixel_format_to_gl_internalformat(img->pixel_format);
+      _gfx_pixel_format_to_gl_internalformat(img->pixel_format);
     GFX_ASSERT(internalformat != 0);
 
     // https://wikis.khronos.org/opengl/GLAPI/glTextureView
@@ -988,16 +1098,130 @@ gfx_view gfx_make_texture_view(const gfx_texture_view_desc *desc) {
     _GFX_CHECK_GL_ERROR();
 
     view->gl_tex_view = gl_tex_view;
-  }
 
   #elif defined(GFX_VULKAN)
-      // TODO
+        // TODO
   #endif
+  }
+  return (gfx_view){.id = id};
+}
+
+gfx_view gfx_make_color_view(const gfx_image_view_desc *desc) {
+  (void)desc;
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
+
+  if (id != GFX_INVALID_ID) {
+  #if defined(GFX_OPENGL_CORE)
+
+    _gfx_image_t *img =
+      (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, desc->image.id);
+
+    const bool msaa = img->sample_count > 1;
+    if (msaa) {
+      // GLuint msaa_render_buffer = 0;
+      // glGenRenderbuffers(1, &view->gl.msaa_render_buffer);
+      // glBindRenderbuffer(GL_RENDERBUFFER, view->gl.msaa_render_buffer);
+      // glRenderbufferStorageMultisample(GL_RENDERBUFFER,
+      // img->cmn.sample_count,
+      //   gl_internal_format, img->cmn.width, img->cmn.height);
+    }
+
+  #elif defined(GFX_VULKAN)
+        // TODO
+  #endif
+  }
+
   return (gfx_view){.id = id};
 }
 
 gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
   (void)desc;
+  uint32_t id = _gfx_pool_alloc(&_gfx.pool_samplers);
+
+  if (id != GFX_INVALID_ID) {
+  #if defined(GFX_OPENGL_CORE)
+
+    GLuint gl_sampler = 0;
+    glGenSamplers(1, &gl_sampler);
+    _GFX_CHECK_GL_ERROR();
+
+    const GLint gl_min_filter =
+      (GLint)_gfx_min_filter(desc->min_filter, desc->mipmap_filter);
+    const GLint gl_mag_filter = (GLint)_gfx_mag_filter(desc->mag_filter);
+    glSamplerParameteri(gl_sampler, GL_TEXTURE_MIN_FILTER, gl_min_filter);
+    _GFX_CHECK_GL_ERROR();
+    glSamplerParameteri(gl_sampler, GL_TEXTURE_MAG_FILTER, gl_mag_filter);
+    _GFX_CHECK_GL_ERROR();
+
+    // OpenGL requires mipmap lod min/max to be -1000 to +1000
+    const float min_lod = vecmath_clamp(desc->min_lod, 0.0f, 1000.0f);
+    const float max_lod = vecmath_clamp(desc->max_lod, 0.0f, 1000.0f);
+    glSamplerParameterf(gl_sampler, GL_TEXTURE_MIN_LOD, min_lod);
+    _GFX_CHECK_GL_ERROR();
+    glSamplerParameterf(gl_sampler, GL_TEXTURE_MAX_LOD, max_lod);
+    _GFX_CHECK_GL_ERROR();
+
+    const GLint gl_wrap_u = (GLint)_gfx_gl_wrap(desc->wrap_u);
+    const GLint gl_wrap_v = (GLint)_gfx_gl_wrap(desc->wrap_v);
+    const GLint gl_wrap_w = (GLint)_gfx_gl_wrap(desc->wrap_w);
+    glSamplerParameteri(gl_sampler, GL_TEXTURE_WRAP_S, gl_wrap_u);
+    _GFX_CHECK_GL_ERROR();
+    glSamplerParameteri(gl_sampler, GL_TEXTURE_WRAP_T, gl_wrap_v);
+    _GFX_CHECK_GL_ERROR();
+    glSamplerParameteri(gl_sampler, GL_TEXTURE_WRAP_R, gl_wrap_w);
+    _GFX_CHECK_GL_ERROR();
+
+    // TODO: Handle border
+    // float border[4];
+    // glSamplerParameterfv(gl_sampler, GL_TEXTURE_BORDER_COLOR, border);
+
+    if (desc->tex_compare == GFX_COMPARE_NEVER) {
+      glSamplerParameteri(
+        gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+      _GFX_CHECK_GL_ERROR();
+
+      const GLint gl_compare_func =
+        (GLint)_gfx_gl_compare_func(desc->tex_compare);
+      glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_FUNC, gl_compare_func);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+      _GFX_CHECK_GL_ERROR();
+    }
+
+    // Anistroy only works in OpenGL core older than 4.6 with
+    // EXT_texture_filter_anisotropic
+    //
+    // Anisotropic filtering does not replace mipmaps and should be combined
+    // with mipmapping for best results
+    // - https://wikis.khronos.org/opengl/Sampler_Object
+    if (desc->max_anistropy > 1) {
+      GLint max_aniso = (GLint)desc->max_anistropy;
+
+      // TODO: When initializing limits, record max anisotropy amount and clamp
+      // to it here
+      // using:
+      //
+      // GLint gl_int;
+      // glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &gl_int);
+      // _sg.gl.max_anisotropy = gl_int;
+      //
+      // default gfx_max_aniso to 1
+
+      if (max_aniso > 1) {
+        max_aniso = 1; // or the gfx_max_aniso later
+      }
+
+      glSamplerParameteri(gl_sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, max_aniso);
+      _GFX_CHECK_GL_ERROR();
+    }
+
+  #elif defined(GFX_VULKAN)
+        // TODO
+  #endif
+  }
+
+  return (gfx_sampler){.id = id};
 }
 
 // GFX Shaders
@@ -1422,6 +1646,7 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
   size_t buffer_pool_size   = 128;
   size_t image_pool_size    = 128;
   size_t view_pool_size     = 128;
+  size_t sampler_pool_size  = 128;
   size_t shader_pool_size   = 128;
   size_t pipeline_pool_size = 128;
 
@@ -1434,6 +1659,9 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
   if (cfg->view_pool_size > 0)
     view_pool_size = cfg->view_pool_size;
 
+  if (cfg->sampler_pool_size > 0)
+    sampler_pool_size = cfg->sampler_pool_size;
+
   if (cfg->shader_pool_size > 0)
     shader_pool_size = cfg->shader_pool_size;
 
@@ -1443,6 +1671,7 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
   _gfx_mem_pool_init(&_gfx.pool_buffers, buffer_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_images, image_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_views, view_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_samplers, sampler_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_shaders, shader_pool_size);
   _gfx_mem_pool_init(&_gfx.pool_pipelines, pipeline_pool_size);
 }
@@ -1522,6 +1751,7 @@ void _gfx_shut_mem_pools(void) {
   _gfx_mem_pool_reset(&_gfx.pool_buffers);
   _gfx_mem_pool_reset(&_gfx.pool_images);
   _gfx_mem_pool_reset(&_gfx.pool_views);
+  _gfx_mem_pool_reset(&_gfx.pool_samplers);
   _gfx_mem_pool_reset(&_gfx.pool_shaders);
   _gfx_mem_pool_reset(&_gfx.pool_pipelines);
 }
