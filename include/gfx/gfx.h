@@ -18,11 +18,12 @@
 
 // Compile-time constants
 enum {
-  GFX_MAX_VERTEX_ATTRIBUTES      = 16,
-  GFX_MAX_VERTEXBUFFER_BINDSLOTS = 8,
-  GFX_MAX_COLOR_ATTACHMENTS      = 8,
-  GFX_MAX_VIEW_BINDSLOTS         = 32,
-  GFX_MAX_SAMPLER_BINDSLOTS      = 12,
+  GFX_MAX_VERTEX_ATTRIBUTES       = 16,
+  GFX_MAX_VERTEXBUFFER_BINDSLOTS  = 8,
+  GFX_MAX_COLOR_ATTACHMENTS       = 8,
+  GFX_MAX_VIEW_BINDSLOTS          = 32,
+  GFX_MAX_SHADER_TEXTURE_SAMPLERS = 32,
+  GFX_MAX_SAMPLER_BINDSLOTS       = 12,
 };
 
 // Resource handles
@@ -223,6 +224,20 @@ typedef enum _gfx_primitive_type {
   GFX_PRIMITIVE_TRIANGLE_STRIP,
 } gfx_primitive_type;
 
+typedef enum _gfx_shader_stage {
+  GFX_SHADERSTAGE_INVALID,
+  GFX_SHADERSTAGE_VERTEX,
+  GFX_SHADERSTAGE_FRAGMENT,
+  GFX_SHADERSTAGE_COMPUTE,
+} gfx_shader_stage;
+
+typedef struct _gfx_texture_sampler {
+  const char *glsl_name;
+  gfx_shader_stage stage;
+  gfx_view texture_view;
+  gfx_sampler sampler;
+} gfx_texture_sampler;
+
 typedef struct _gfx_vertex_layout {
   int stride;
   gfx_vertex_step step_func;
@@ -250,8 +265,8 @@ typedef struct _gfx_swapchain {
 typedef struct _gfx_bindings {
   gfx_buffer vertex_buffer;
   gfx_buffer index_buffer;
-  gfx_view views[GFX_MAX_VIEW_BINDSLOTS];
-  gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
+  // gfx_view views[GFX_MAX_VIEW_BINDSLOTS];
+  // gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
 } gfx_bindings;
 
 typedef struct _gfx_attachments {
@@ -284,6 +299,7 @@ typedef struct _gfx_shader_desc {
   const char *vert;
   const char *frag;
   gfx_vertex_shader_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  gfx_texture_sampler texture_samplers[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
 } gfx_shader_desc;
 
 typedef struct _gfx_pipeline_desc {
@@ -464,7 +480,7 @@ void *_gfx_pool_ptr(_gfx_mem_pool_t *mp, uint32_t id) {
 
     #if defined(GFX_DEBUG)
 void _gfx_check_gl_error(const char *func_name, uint32_t line) {
-  GLenum error_code;
+  GLenum error_code = 0;
   while ((error_code = glGetError()) != GL_NO_ERROR) {
     char *error;
     switch (error_code) {
@@ -496,6 +512,7 @@ void _gfx_check_gl_error(const char *func_name, uint32_t line) {
 
     _GFX_LOG_ERR(
       "[OpenGL][%s, %i] Code: %i, Str: %s", func_name, line, error_code, error);
+    GFX_ASSERT(error_code == 0);
   }
 }
       #define _GFX_CHECK_GL_ERROR() _gfx_check_gl_error(__FUNCTION__, __LINE__)
@@ -584,12 +601,13 @@ typedef struct _gfx_gl_image_t {
   gfx_pixel_format pixel_format;
   int sample_count;
 
-  GLenum target;
+  GLenum gl_target;
   GLuint gl_tex;
 } _gfx_gl_image_t;
 typedef _gfx_gl_image_t _gfx_image_t;
 
 typedef struct _gfx_gl_tex_view_t {
+  gfx_image image_ref;
   GLuint gl_tex_view;
   // GLuint gl_msaa_render_buffer;
   // GLuint gl_msaa_resolve_buffer;
@@ -631,6 +649,8 @@ typedef struct _gfx_gl_pipeline_attribute {
 typedef struct _gfx_gl_shader_t {
   GLuint gl_program;
   gfx_gl_shader_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  int8_t gl_texture_slots[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
+  gfx_texture_sampler texture_samplers[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
 
   // TODO:
   // _sg_gl_uniform_block_t uniform_blocks[SG_MAX_UNIFORMBLOCK_BINDSLOTS];
@@ -1043,8 +1063,8 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     img->width        = desc->width;
     img->height       = desc->height;
 
-    img->target = target;
-    img->gl_tex = gl_tex;
+    img->gl_target = target;
+    img->gl_tex    = gl_tex;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -1078,7 +1098,7 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
 
     // https://wikis.khronos.org/opengl/GLAPI/glTextureView
 
-    GLenum target      = img->target;
+    GLenum target      = img->gl_target;
     GLuint origtexture = img->gl_tex;
 
     // TODO: Implement proper values and mip-mapping, 1 is used for a
@@ -1098,6 +1118,7 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
     _GFX_CHECK_GL_ERROR();
 
     view->gl_tex_view = gl_tex_view;
+    view->image_ref   = desc->image;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -1140,6 +1161,8 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
 
   if (id != GFX_INVALID_ID) {
   #if defined(GFX_OPENGL_CORE)
+    _gfx_sampler_t *sampler =
+      (_gfx_sampler_t *)_gfx_pool_ptr(&_gfx.pool_samplers, id);
 
     GLuint gl_sampler = 0;
     glGenSamplers(1, &gl_sampler);
@@ -1216,6 +1239,11 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
       _GFX_CHECK_GL_ERROR();
     }
 
+    sampler->min_filter    = desc->min_filter;
+    sampler->mag_filter    = desc->mag_filter;
+    sampler->mipmap_filter = desc->mipmap_filter;
+    sampler->gl_sampler    = gl_sampler;
+
   #elif defined(GFX_VULKAN)
         // TODO
   #endif
@@ -1252,15 +1280,15 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
     _GFX_CHECK_GL_ERROR();
     _GFX_CHECK_GL_SHADER_ERROR(frag, GL_COMPILE_STATUS);
 
-    GLuint prog = glCreateProgram();
+    GLuint gl_prog = glCreateProgram();
     _GFX_CHECK_GL_ERROR();
-    glAttachShader(prog, vert);
+    glAttachShader(gl_prog, vert);
     _GFX_CHECK_GL_ERROR();
-    glAttachShader(prog, frag);
+    glAttachShader(gl_prog, frag);
     _GFX_CHECK_GL_ERROR();
-    glLinkProgram(prog);
+    glLinkProgram(gl_prog);
     _GFX_CHECK_GL_ERROR();
-    _GFX_CHECK_GL_PROGRAM_ERROR(prog, GL_LINK_STATUS);
+    _GFX_CHECK_GL_PROGRAM_ERROR(gl_prog, GL_LINK_STATUS);
 
     glDeleteShader(vert);
     _GFX_CHECK_GL_ERROR();
@@ -1275,7 +1303,7 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       const gfx_vertex_shader_attribute *attr = &desc->attributes[i];
       const GLchar *attr_name                 = attr->name;
 
-      GLint attr_loc = glGetAttribLocation(prog, attr_name);
+      GLint attr_loc = glGetAttribLocation(gl_prog, attr_name);
       _GFX_CHECK_GL_ERROR();
 
       shader->attributes[i].format   = attr->format;
@@ -1283,7 +1311,37 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       shader->attributes[i].name     = attr_name;
     }
 
-    shader->gl_program = prog;
+    // TODO: Check the max texture slots in initialize_limits later
+    GLint gl_max_tex_units = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &gl_max_tex_units);
+    _GFX_CHECK_GL_ERROR();
+    GFX_ASSERT(gl_max_tex_units != 0);
+
+    glUseProgram(gl_prog);
+    GLint gl_tex_slot = 0;
+    for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
+      if (desc->texture_samplers[i].stage == GFX_SHADERSTAGE_INVALID)
+        continue;
+
+      GLint gl_loc =
+        glGetUniformLocation(gl_prog, desc->texture_samplers[i].glsl_name);
+      _GFX_CHECK_GL_ERROR();
+
+      if (gl_loc != -1) {
+        glUniform1i(gl_loc, gl_tex_slot);
+        _GFX_CHECK_GL_ERROR();
+
+        shader->gl_texture_slots[i] = (int8_t)gl_tex_slot++;
+        GFX_ASSERT(gl_tex_slot <= gl_max_tex_units);
+
+        shader->texture_samplers[i] = desc->texture_samplers[i];
+      } else {
+        _GFX_LOG_ERR("IMAGE SAMPLER NOT FOUND IN SHADER");
+      }
+    }
+    glUseProgram(0);
+
+    shader->gl_program = gl_prog;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -1541,6 +1599,31 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, _gfx.pipeline->id);
   _gfx_shader_t *shader =
     (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
+
+  for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
+    if (shader->texture_samplers[i].stage == GFX_SHADERSTAGE_INVALID)
+      continue;
+
+    const gfx_view tex_view_handle   = shader->texture_samplers[i].texture_view;
+    const gfx_sampler sampler_handle = shader->texture_samplers[i].sampler;
+    _gfx_tex_view_t *tex_view =
+      (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, tex_view_handle.id);
+    _gfx_image_t *image =
+      (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, tex_view->image_ref.id);
+    _gfx_sampler_t *sampler =
+      (_gfx_sampler_t *)_gfx_pool_ptr(&_gfx.pool_samplers, sampler_handle.id);
+
+    GLuint gl_tex_slot = (GLuint)shader->gl_texture_slots[i];
+    GLuint gl_texture  = tex_view->gl_tex_view;
+    GLenum gl_target   = image->gl_target;
+    GLuint gl_sampler  = sampler->gl_sampler;
+
+    glBindTexture(gl_target, gl_texture);
+    _GFX_CHECK_GL_ERROR();
+
+    glBindSampler(gl_tex_slot, gl_sampler);
+    _GFX_CHECK_GL_ERROR();
+  }
 
   _gfx_buffer_t *vbuf =
     (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, binds->vertex_buffer.id);
