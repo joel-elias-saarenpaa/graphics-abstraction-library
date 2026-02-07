@@ -420,60 +420,86 @@ void _gfx_log(_gfx_log_level level, const char *func_name, uint32_t line,
 
   // Memory Pooling
 
-  #define GFX_INVALID_ID UINT32_MAX
+  #define GFX_INVALID_ID 0
   #define GFX_POOL_MAX_CHUNKS 1024
 
 typedef struct {
-  uint8_t pool[GFX_POOL_MAX_CHUNKS][64];
+  void *pool;        // raw memory for blocks
+  size_t block_size; // size of each block
   uint32_t free_list[GFX_POOL_MAX_CHUNKS];
   uint8_t alive[GFX_POOL_MAX_CHUNKS]; // allocation state
   uint32_t free_count;
-  uint32_t size; // total_chunks
+  uint32_t size; // number of chunks
 } _gfx_mem_pool_t;
 
-void _gfx_mem_pool_init(_gfx_mem_pool_t *mp, uint32_t total_chunks) {
+// initialize pool
+// block_size = size of the struct you want to store
+// total_chunks = number of elements in the pool
+void _gfx_mem_pool_init(
+  _gfx_mem_pool_t *mp, size_t block_size, uint32_t total_chunks) {
   if (total_chunks > GFX_POOL_MAX_CHUNKS)
     total_chunks = GFX_POOL_MAX_CHUNKS;
 
   mp->size       = total_chunks;
+  mp->block_size = block_size;
   mp->free_count = total_chunks;
 
+  // allocate memory for the pool
+  mp->pool = malloc(block_size * total_chunks);
+  if (!mp->pool) {
+    fprintf(stderr, "Failed to allocate pool memory\n");
+    mp->size       = 0;
+    mp->free_count = 0;
+    return;
+  }
+
+  // initialize free list IDs (start at 1) and alive flags
   for (uint32_t i = 0; i < total_chunks; i++) {
-    mp->free_list[i] = total_chunks - 1 - i;
+    mp->free_list[i] = i + 1; // IDs 1..size
     mp->alive[i]     = 0;
   }
 }
 
+// reset pool (all slots free, IDs start at 1 again)
 void _gfx_mem_pool_reset(_gfx_mem_pool_t *mp) {
   mp->free_count = mp->size;
-
   for (uint32_t i = 0; i < mp->size; i++) {
-    mp->free_list[i] = mp->size - 1 - i;
+    mp->free_list[i] = i + 1;
     mp->alive[i]     = 0;
   }
 }
 
+// allocate a slot and return its ID (1..size), or 0 if pool is full
 uint32_t _gfx_pool_alloc(_gfx_mem_pool_t *mp) {
   if (mp->free_count == 0)
     return GFX_INVALID_ID;
-
-  uint32_t id   = mp->free_list[--mp->free_count];
-  mp->alive[id] = 1;
+  uint32_t id       = mp->free_list[--mp->free_count];
+  mp->alive[id - 1] = 1; // mark slot alive
   return id;
 }
 
+// free a previously allocated slot by ID
 void _gfx_pool_free(_gfx_mem_pool_t *mp, uint32_t id) {
-  if (id >= mp->size || !mp->alive[id])
+  if (id == GFX_INVALID_ID || id > mp->size || !mp->alive[id - 1])
     return;
-
-  mp->alive[id]                   = 0;
+  mp->alive[id - 1]               = 0;
   mp->free_list[mp->free_count++] = id;
 }
 
+// get a pointer to the allocated struct by ID
 void *_gfx_pool_ptr(_gfx_mem_pool_t *mp, uint32_t id) {
-  return (void *)mp->pool[id];
+  if (id == GFX_INVALID_ID || id > mp->size || !mp->alive[id - 1])
+    return NULL;
+  return (uint8_t *)mp->pool + (id - 1) * mp->block_size;
 }
 
+// destroy pool
+void _gfx_mem_pool_destroy(_gfx_mem_pool_t *mp) {
+  free(mp->pool);
+  mp->pool       = NULL;
+  mp->size       = 0;
+  mp->free_count = 0;
+}
   // Backend Specific Implementations
 
   #if defined(GFX_OPENGL_CORE)
@@ -1726,12 +1752,12 @@ void _gfx_init_backend(const gfx_config *cfg) {
 }
 
 void _gfx_init_mem_pools(const gfx_config *cfg) {
-  size_t buffer_pool_size   = 128;
-  size_t image_pool_size    = 128;
-  size_t view_pool_size     = 128;
-  size_t sampler_pool_size  = 128;
-  size_t shader_pool_size   = 128;
-  size_t pipeline_pool_size = 128;
+  size_t buffer_pool_size   = 64;
+  size_t image_pool_size    = 64;
+  size_t view_pool_size     = 64;
+  size_t sampler_pool_size  = 64;
+  size_t shader_pool_size   = 64;
+  size_t pipeline_pool_size = 64;
 
   if (cfg->buffer_pool_size > 0)
     buffer_pool_size = cfg->buffer_pool_size;
@@ -1751,12 +1777,19 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
   if (cfg->pipeline_pool_size > 0)
     pipeline_pool_size = cfg->pipeline_pool_size;
 
-  _gfx_mem_pool_init(&_gfx.pool_buffers, buffer_pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_images, image_pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_views, view_pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_samplers, sampler_pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_shaders, shader_pool_size);
-  _gfx_mem_pool_init(&_gfx.pool_pipelines, pipeline_pool_size);
+  _gfx_mem_pool_init(
+    &_gfx.pool_buffers, sizeof(_gfx_buffer_t), buffer_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_images, sizeof(_gfx_image_t), image_pool_size);
+
+  // TODO
+  _gfx_mem_pool_init(&_gfx.pool_views, sizeof(_gfx_tex_view_t), view_pool_size);
+
+  _gfx_mem_pool_init(
+    &_gfx.pool_samplers, sizeof(_gfx_sampler_t), sampler_pool_size);
+  _gfx_mem_pool_init(
+    &_gfx.pool_shaders, sizeof(_gfx_shader_t), shader_pool_size);
+  _gfx_mem_pool_init(
+    &_gfx.pool_pipelines, sizeof(_gfx_pipeline_t), pipeline_pool_size);
 }
 
 void gfx_init(const gfx_config *cfg) {
@@ -1776,10 +1809,9 @@ void _gfx_shut_backend(void) {
       continue;
 
   #if defined(GFX_OPENGL_CORE)
-
-    _gfx_buffer_t *buf = (_gfx_buffer_t *)_gfx.pool_buffers.pool[i];
-    glDeleteBuffers(1, &buf->gl_buf);
-    _GFX_CHECK_GL_ERROR();
+        // _gfx_buffer_t *buf = (_gfx_buffer_t
+        // *)_gfx_pool_ptr(&_gfx.pool_buffers, i); glDeleteBuffers(1,
+        // &buf->gl_buf); _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
 
@@ -1793,9 +1825,10 @@ void _gfx_shut_backend(void) {
 
   #if defined(GFX_OPENGL_CORE)
 
-    _gfx_shader_t *shader = (_gfx_shader_t *)_gfx.pool_shaders.pool[i];
-    glDeleteProgram(shader->gl_program);
-    _GFX_CHECK_GL_ERROR();
+        // _gfx_shader_t *shader =
+        //   (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, i);
+        // glDeleteProgram(shader->gl_program);
+        // _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
 
