@@ -57,7 +57,6 @@ target_link_libraries(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
   PRIVATE ${GFX_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
-  PRIVATE vecmath
 )
 
 # Post Processing Example
@@ -69,6 +68,16 @@ target_link_libraries(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
   PRIVATE ${GFX_LIB_NAME}
   PRIVATE glfw
   PRIVATE glad
-  PRIVATE vecmath
+)
+
+# Compute Particles Example
+set(EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME example_gfxlib_computeparticles)
+add_executable(${EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME}
+    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_computeparticles.c
+)
+target_link_libraries(${EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME}
+  PRIVATE ${GFX_LIB_NAME}
+  PRIVATE glfw
+  PRIVATE glad
 )
 
