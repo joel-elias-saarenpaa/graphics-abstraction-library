@@ -41,7 +41,7 @@ int main(void) {
   const int window_h = 480;
 
   GLFWwindow *window =
-    glfwCreateWindow(window_w, window_h, "Hello Triangle", NULL, NULL);
+    glfwCreateWindow(window_w, window_h, "Post-processing Example", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);
@@ -62,48 +62,32 @@ int main(void) {
   const int sample_count = 1;
 
   gfx_init(&(gfx_config){
-    .env =
-      {
-        .opengl =
-          {
-            .color_format = GFX_PIXELFORMAT_RGBA8,
-            .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-            .sample_count = sample_count,
-          },
-      },
+    .env = {.opengl = {}},
   });
 
   gfx_swapchain swapchain = {
     .opengl = {.framebuffer = 0},
   };
 
-  gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
-    .min_filter    = GFX_FILTER_NEAREST,
-    .mag_filter    = GFX_FILTER_NEAREST,
-    .mipmap_filter = GFX_FILTER_NEAREST,
+  gfx_image color_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA8,
+    .sample_count = sample_count,
+  });
+
+  gfx_view color_texture_view = gfx_make_texture_view(&(gfx_image_view_desc){
+    .image = color_image,
+  });
+
+  gfx_sampler color_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_LINEAR,
+    .mag_filter    = GFX_FILTER_LINEAR,
+    .mipmap_filter = GFX_FILTER_LINEAR,
     .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
     .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
   });
-
-  // gfx_image color_image = gfx_make_image(&(gfx_image_desc){
-  //   .width        = window_w,
-  //   .height       = window_h,
-  //   .image_type   = GFX_IMAGETYPE_2D,
-  //   .pixel_format = GFX_PIXELFORMAT_RGBA8,
-  //   .sample_count = sample_count,
-  // });
-  // gfx_view color_view   = gfx_make_color_view(&(gfx_image_view_desc){
-  //     .image = color_image,
-  // });
-  // gfx_image depth_image = gfx_make_image(&(gfx_image_desc){
-  //   // depth usage
-  //   .width  = window_w,
-  //   .height = window_h,
-  //   // .image_type   = GFX_IMAGETYPE_2D,        ??
-  //   .pixel_format = GFX_PIXELFORMAT_DEPTH,
-  //   .sample_count = sample_count,
-  // });
-  // (void)depth_image;
 
   // clang-format off
   uint32_t pixels[4*4] = {
@@ -128,9 +112,17 @@ int main(void) {
     .image = grid_image,
   });
 
+  gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_NEAREST,
+    .mag_filter    = GFX_FILTER_NEAREST,
+    .mipmap_filter = GFX_FILTER_NEAREST,
+    .wrap_u        = GFX_WRAP_REPEAT,
+    .wrap_v        = GFX_WRAP_REPEAT,
+  });
+
   // clang-format off
-  const float vertices[] = {
-    // positions          // colors (rgba)        // uvs
+  const float quad_vertices[] = {
+    // positions          // colors (rgba)          // uvs
     -0.5f, -0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   0.0f, 0.0f, // bottom-left
      0.5f, -0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   1.0f, 0.0f, // bottom-right
      0.5f,  0.5f, 0.0f,   1.0f, 1.0f, 1.0f, 1.0f,   1.0f, 1.0f, // top-right
@@ -141,17 +133,15 @@ int main(void) {
   };
   // clang-format on
 
-  gfx_buffer quad_vbuf = gfx_make_buf(&(gfx_buffer_desc){
-    .data  = vertices,
-    .size  = sizeof(vertices),
+  gfx_buffer quad_vertex_buffer = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = quad_vertices,
+    .size  = sizeof(quad_vertices),
     .type  = GFX_TYPE_VERTEX,
     .usage = GFX_USAGE_STATIC,
   });
 
   gfx_bindings quad_bindings = {
-    .vertex_buffer = quad_vbuf,
-    // .views[0]      = grid_texture_view,
-    // .samplers[0]   = grid_texture_sampler,
+    .vertex_buffer = quad_vertex_buffer,
   };
 
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
@@ -213,91 +203,127 @@ int main(void) {
     .sample_count = sample_count,
     .attachments =
       {
-        // .colors[0] = color_view,
+        .colors[0] = color_texture_view,
       },
     .swapchain = swapchain,
   };
 
-  // // clang-format off
-  // const float fullscreen_vertices[] = {
-  //   // positions          // uvs
-  //   -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, // bottom-left
-  //    0.5f, -0.5f, 0.0f,   1.0f, 0.0f, // bottom-right
-  //    0.5f,  0.5f, 0.0f,   1.0f, 1.0f, // top-right
-  //   -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, // bottom-left
-  //    0.5f,  0.5f, 0.0f,   1.0f, 1.0f, // top-right
-  //   -0.5f,  0.5f, 0.0f,   0.0f, 1.0f,  // top-left
-  // };
-  // // clang-format on
+  // clang-format off
+  const float fullscreen_vertices[] = {
+      // positions          // uvs
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f, -1.0f, 0.0f,   1.0f, 0.0f, // bottom-right
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f,  1.0f, 0.0f,   0.0f, 1.0f  // top-left
+  };
+  // clang-format on
 
-  // gfx_buffer fullscreen_vbuf = gfx_make_buf(&(gfx_buffer_desc){
-  //   .data  = fullscreen_vertices,
-  //   .size  = sizeof(fullscreen_vertices),
-  //   .type  = GFX_TYPE_VERTEX,
-  //   .usage = GFX_USAGE_STATIC,
-  // });
+  gfx_buffer fullscreen_vertex_buffer = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = fullscreen_vertices,
+    .size  = sizeof(fullscreen_vertices),
+    .type  = GFX_TYPE_VERTEX,
+    .usage = GFX_USAGE_STATIC,
+  });
 
-  // gfx_bindings fullscreen_bindings = {
-  //   .vertex_buffer = fullscreen_vbuf,
-  //   .views[0]      = color_view,
-  //   .samplers[0]   = sampler,
-  // };
+  gfx_bindings fullscreen_bindings = {
+    .vertex_buffer = fullscreen_vertex_buffer,
+  };
 
-  // gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
-  //   .vert = "#version 330 core\n"
-  //           "layout (location = 0) in vec3 v_pos;\n"
-  //           "layout (location = 1) in vec4 v_texcoord0;\n"
-  //           "void main()\n"
-  //           "{\n"
-  //           "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
-  //           "}\0",
-  //   .frag = "#version 330 core\n"
-  //           "out vec4 frag_color;\n"
-  //           "void main()\n"
-  //           "{\n"
-  //           "   frag_color = vec4(1,1,1,1);\n"
-  //           "}\n\0",
-  //   .attributes =
-  //     {
-  //       [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
-  //       [1] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
-  //     },
-  // });
+  gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = "#version 330 core\n"
+            "layout (location = 0) in vec3 v_pos;\n"
+            "layout (location = 1) in vec2 v_texcoord0;\n"
+            "out vec2 uv;"
+            "void main()\n"
+            "{\n"
+            "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
+            "   uv          = v_texcoord0;\n"
+            "}\0",
+    .frag = "#version 330 core\n"
+            "uniform sampler2D color_tex;\n"
+            "in  vec2 uv;\n"
+            "out vec4 frag_color;\n"
+            "\n"
+            "// CRT parameters\n"
+            "const float scanline_intensity = 0.3;\n"
+            "const float barrel_distortion = 0.1;\n"
+            "const float rgb_offset = 0.005;\n"
+            "\n"
+            "vec2 barrel(vec2 coord) {\n"
+            "    vec2 cc = coord - 0.5;\n"
+            "    float r = length(cc);\n"
+            "    cc *= mix(1.0, 1.0 + barrel_distortion * r * r, r);\n"
+            "    return cc + 0.5;\n"
+            "}\n"
+            "\n"
+            "void main() {\n"
+            "    vec2 distorted_uv = barrel(uv);\n"
+            "    \n"
+            "    // RGB offset for chromatic aberration\n"
+            "    float r = texture(color_tex, distorted_uv + vec2(rgb_offset, "
+            "0.0)).r;\n"
+            "    float g = texture(color_tex, distorted_uv).g;\n"
+            "    float b = texture(color_tex, distorted_uv - vec2(rgb_offset, "
+            "0.0)).b;\n"
+            "    vec3 color = vec3(r, g, b);\n"
+            "    \n"
+            "    // Scanline effect\n"
+            "    color *= 1.0 - scanline_intensity * sin(uv.y * 800.0);\n"
+            "    \n"
+            "    frag_color = vec4(color, 1.0);\n"
+            "}\n\0",
 
-  // gfx_pipeline post_processing_pipeline =
-  //   gfx_make_pipeline(&(gfx_pipeline_desc){
-  //     .shader = post_processing_shader,
-  //     .attributes =
-  //       {
-  //         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
-  //         [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
-  //       },
-  //     .primitive = GFX_PRIMITIVE_TRIANGLES,
-  //   });
+    .attributes =
+      {
+        [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+      },
+    .texture_samplers =
+      {
+        [0] =
+          {
+            .glsl_name    = "color_tex",
+            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .texture_view = color_texture_view,
+            .sampler      = color_texture_sampler,
+          },
+      },
+  });
 
-  // gfx_pass post_processing_pass = {
-  //   .width        = window_w,
-  //   .height       = window_h,
-  //   .color_format = GFX_PIXELFORMAT_RGBA8,
-  //   .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-  //   .sample_count = sample_count,
-  //   .swapchain    = swapchain,
-  // };
+  gfx_pipeline post_processing_pipeline =
+    gfx_make_pipeline(&(gfx_pipeline_desc){
+      .shader = post_processing_shader,
+      .attributes =
+        {
+          [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+          [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
+        },
+      .primitive = GFX_PRIMITIVE_TRIANGLES,
+    });
+
+  gfx_pass post_processing_pass = {
+    .width        = window_w,
+    .height       = window_h,
+    .color_format = GFX_PIXELFORMAT_RGBA8,
+    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+    .sample_count = sample_count,
+    .swapchain    = swapchain,
+  };
 
   while (!glfwWindowShouldClose(window)) {
-    // glfwGetFramebufferSize(window, &pass.width, &pass.height);
-
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
     gfx_use_bindings(&quad_bindings);
-    gfx_draw(0, 6, 1); // geometry
+    gfx_draw(0, 6, 1); // textured quad geometry
     gfx_end_pass(&geometry_pass);
 
-    // gfx_begin_pass(&post_processing_pass);
-    // gfx_use_pipeline(&post_processing_pipeline);
-    // gfx_use_bindings(&fullscreen_bindings);
-    // gfx_draw(0, 6, 1); // draw fullscreen quad
-    // gfx_end_pass(&post_processing_pass);
+    gfx_begin_pass(&post_processing_pass);
+    gfx_use_pipeline(&post_processing_pipeline);
+    gfx_use_bindings(&fullscreen_bindings);
+    gfx_draw(0, 6, 1); // fullscreen quad with CRT effect
+    gfx_end_pass(&post_processing_pass);
 
     gfx_flush();
 

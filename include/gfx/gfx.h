@@ -304,7 +304,6 @@ typedef struct _gfx_shader_desc {
 
 typedef struct _gfx_pipeline_desc {
   gfx_shader shader;
-  gfx_vertex_layout buffers[GFX_MAX_VERTEXBUFFER_BINDSLOTS];
   gfx_vertex_pipeline_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
   gfx_primitive_type primitive;
 } gfx_pipeline_desc;
@@ -505,6 +504,7 @@ void _gfx_mem_pool_destroy(_gfx_mem_pool_t *mp) {
   #if defined(GFX_OPENGL_CORE)
 
     #if defined(GFX_DEBUG)
+
 void _gfx_check_gl_error(const char *func_name, uint32_t line) {
   GLenum error_code = 0;
   while ((error_code = glGetError()) != GL_NO_ERROR) {
@@ -536,8 +536,9 @@ void _gfx_check_gl_error(const char *func_name, uint32_t line) {
       break;
     }
 
-    _GFX_LOG_ERR(
-      "[OpenGL][%s, %i] Code: %i, Str: %s", func_name, line, error_code, error);
+    _GFX_LOG_ERR("[OpenGL][%s, %i]\n"
+                 "   Code: %i, Str: %s",
+      func_name, line, error_code, error);
     GFX_ASSERT(error_code == 0);
   }
 }
@@ -554,7 +555,8 @@ void _gfx_check_gl_shader_error(
     glGetShaderInfoLog(shader, 512, NULL, log_buffer);
     _GFX_CHECK_GL_ERROR();
 
-    _GFX_LOG_ERR("[OpenGL][%s, %i]\n    Shader Error: %i\n    Str: %s",
+    _GFX_LOG_ERR("[OpenGL][%s, %i]\n"
+                 "   Shader Error: %i\n    Str: %s",
       func_name, line, status_code, log_buffer);
   };
 }
@@ -572,17 +574,98 @@ void _gfx_check_gl_program_error(
     glGetProgramInfoLog(prog, 512, NULL, log_buffer);
     _GFX_CHECK_GL_ERROR();
 
-    _GFX_LOG_ERR("[OpenGL][%s, %i]\n    Program Error: %i\n    Str: %s",
+    _GFX_LOG_ERR("[OpenGL][%s, %i]\n"
+                 "    Program Error: %i\n    Str: %s",
       func_name, line, status_code, log_buffer);
   };
 }
       #define _GFX_CHECK_GL_PROGRAM_ERROR(prog, status_code)                   \
         _gfx_check_gl_program_error(prog, status_code, __FUNCTION__, __LINE__)
 
+void _gfx_check_framebuffer_status(const char *func_name, uint32_t line) {
+  GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+  if (status == GL_FRAMEBUFFER_COMPLETE)
+    return;
+
+  const char *error = "UNKNOWN";
+
+  switch (status) {
+  case GL_FRAMEBUFFER_UNDEFINED:
+    error = "FRAMEBUFFER_UNDEFINED";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT:
+    error = "INCOMPLETE_ATTACHMENT";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT:
+    error = "INCOMPLETE_MISSING_ATTACHMENT";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER:
+    error = "INCOMPLETE_DRAW_BUFFER";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER:
+    error = "INCOMPLETE_READ_BUFFER";
+    break;
+  case GL_FRAMEBUFFER_UNSUPPORTED:
+    error = "UNSUPPORTED";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE:
+    error = "INCOMPLETE_MULTISAMPLE";
+    break;
+  case GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS:
+    error = "INCOMPLETE_LAYER_TARGETS";
+    break;
+  }
+
+  GLint max_color_attachments = 0;
+  glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &max_color_attachments);
+
+  int color_count = 0;
+
+  for (int i = 0; i < max_color_attachments; ++i) {
+    GLint type = GL_NONE;
+    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+      GL_COLOR_ATTACHMENT0 + i, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (type != GL_NONE)
+      color_count++;
+  }
+
+  GLint depth_type = GL_NONE;
+  glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
+
+  GLint stencil_type = GL_NONE;
+  glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT,
+    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &stencil_type);
+
+  GLint depth_stencil_type = GL_NONE;
+  glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+    GL_DEPTH_STENCIL_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+    &depth_stencil_type);
+
+  _GFX_LOG_ERR("[OpenGL][%s, %u]\n"
+               "    Framebuffer error: %s (0x%x)\n"
+               "    Attachments:\n"
+               "      Color attachments         : %d\n"
+               "      Depth attachment          : %s\n"
+               "      Stencil attachment        : %s\n"
+               "      Depth-Stencil attachment  : %s\n",
+    func_name, line, error, status, color_count,
+    depth_type != GL_NONE ? "YES" : "NO",
+    stencil_type != GL_NONE ? "YES" : "NO",
+    depth_stencil_type != GL_NONE ? "YES" : "NO");
+
+  GFX_ASSERT(status == GL_FRAMEBUFFER_COMPLETE);
+}
+
+      #define _GFX_CHECK_GL_FRAMEBUFFER()                                      \
+        _gfx_check_framebuffer_status(__FUNCTION__, __LINE__)
+
     #else
       #define _GFX_CHECK_GL_ERROR()
       #define _GFX_CHECK_GL_SHADER_ERROR(shader, status_code)
       #define _GFX_CHECK_GL_PROGRAM_ERROR(program, status_code)
+      #define _GFX_CHECK_GL_FRAMEBUFFER()
     #endif
 
     #define GL_INVALID_TARGET 0
@@ -628,7 +711,7 @@ typedef struct _gfx_gl_image_t {
   int sample_count;
 
   GLenum gl_target;
-  GLuint gl_tex;
+  GLuint gl_texture;
 } _gfx_gl_image_t;
 typedef _gfx_gl_image_t _gfx_image_t;
 
@@ -704,8 +787,8 @@ typedef struct _gfx_gl_state_t {
   _gfx_mem_pool_t pool_pipelines;
 
   // OpenGL state
-  GLuint vao; // global mutated vertex-array-object
-  GLuint fb;  // global mutated framebuffer
+  GLuint vao;         // global mutated vertex-array-object
+  GLuint framebuffer; // global mutated framebuffer
   gfx_face_winding wind;
   gfx_cull_mode cull;
   gfx_depth depth;
@@ -1089,8 +1172,8 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     img->width        = desc->width;
     img->height       = desc->height;
 
-    img->gl_target = target;
-    img->gl_tex    = gl_tex;
+    img->gl_target  = target;
+    img->gl_texture = gl_tex;
 
   #elif defined(GFX_VULKAN)
         // TODO
@@ -1125,7 +1208,7 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
     // https://wikis.khronos.org/opengl/GLAPI/glTextureView
 
     GLenum target      = img->gl_target;
-    GLuint origtexture = img->gl_tex;
+    GLuint origtexture = img->gl_texture;
 
     // TODO: Implement proper values and mip-mapping, 1 is used for a
     // placeholder for textures that dont have mip-maps
@@ -1224,19 +1307,19 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
     // float border[4];
     // glSamplerParameterfv(gl_sampler, GL_TEXTURE_BORDER_COLOR, border);
 
-    if (desc->tex_compare == GFX_COMPARE_NEVER) {
-      glSamplerParameteri(
-        gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-      _GFX_CHECK_GL_ERROR();
-
-      const GLint gl_compare_func =
-        (GLint)_gfx_gl_compare_func(desc->tex_compare);
-      glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_FUNC, gl_compare_func);
-      _GFX_CHECK_GL_ERROR();
-    } else {
-      glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-      _GFX_CHECK_GL_ERROR();
-    }
+    // if (desc->tex_compare == GFX_COMPARE_NEVER) {
+    //   glSamplerParameteri(
+    //     gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    //   _GFX_CHECK_GL_ERROR();
+    //
+    //   const GLint gl_compare_func =
+    //     (GLint)_gfx_gl_compare_func(desc->tex_compare);
+    //   glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_FUNC,
+    //   gl_compare_func); _GFX_CHECK_GL_ERROR();
+    // } else {
+    //   glSamplerParameteri(gl_sampler, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+    //   _GFX_CHECK_GL_ERROR();
+    // }
 
     // Anistroy only works in OpenGL core older than 4.6 with
     // EXT_texture_filter_anisotropic
@@ -1244,7 +1327,11 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
     // Anisotropic filtering does not replace mipmaps and should be combined
     // with mipmapping for best results
     // - https://wikis.khronos.org/opengl/Sampler_Object
+
     if (desc->max_anistropy > 1) {
+      GLint max_supported = 0;
+      glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &max_supported);
+
       GLint max_aniso = (GLint)desc->max_anistropy;
 
       // TODO: When initializing limits, record max anisotropy amount and clamp
@@ -1257,9 +1344,7 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
       //
       // default gfx_max_aniso to 1
 
-      if (max_aniso > 1) {
-        max_aniso = 1; // or the gfx_max_aniso later
-      }
+      max_aniso = min(max_aniso, max_supported);
 
       glSamplerParameteri(gl_sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, max_aniso);
       _GFX_CHECK_GL_ERROR();
@@ -1269,7 +1354,6 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
     sampler->mag_filter    = desc->mag_filter;
     sampler->mipmap_filter = desc->mipmap_filter;
     sampler->gl_sampler    = gl_sampler;
-
   #elif defined(GFX_VULKAN)
         // TODO
   #endif
@@ -1323,18 +1407,23 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
 
     // Resolve shader attributes
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
-      if (desc->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
-        continue;
+      shader->attributes[i].format   = GFX_VERTEX_FORMAT_INVALID;
+      shader->attributes[i].location = -1;
+      shader->attributes[i].name     = "INVALID";
+    }
 
-      const gfx_vertex_shader_attribute *attr = &desc->attributes[i];
-      const GLchar *attr_name                 = attr->name;
+    for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
+      if (desc->attributes[i].format != GFX_VERTEX_FORMAT_INVALID) {
+        const gfx_vertex_shader_attribute *attr = &desc->attributes[i];
+        const GLchar *attr_name                 = attr->name;
 
-      GLint attr_loc = glGetAttribLocation(gl_prog, attr_name);
-      _GFX_CHECK_GL_ERROR();
+        GLint attr_loc = glGetAttribLocation(gl_prog, attr_name);
+        _GFX_CHECK_GL_ERROR();
 
-      shader->attributes[i].format   = attr->format;
-      shader->attributes[i].location = attr_loc;
-      shader->attributes[i].name     = attr_name;
+        shader->attributes[i].format   = attr->format;
+        shader->attributes[i].location = attr_loc;
+        shader->attributes[i].name     = attr_name;
+      }
     }
 
     // TODO: Check the max texture slots in initialize_limits later
@@ -1343,30 +1432,38 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
     _GFX_CHECK_GL_ERROR();
     GFX_ASSERT(gl_max_tex_units != 0);
 
+    for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
+      shader->gl_texture_slots[i]                 = -1;
+      shader->texture_samplers[i].glsl_name       = "INVALID";
+      shader->texture_samplers[i].stage           = GFX_SHADERSTAGE_INVALID;
+      shader->texture_samplers[i].texture_view.id = GFX_INVALID_ID;
+      shader->texture_samplers[i].sampler.id      = GFX_INVALID_ID;
+    }
+
     glUseProgram(gl_prog);
     GLint gl_tex_slot = 0;
     for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
-      if (desc->texture_samplers[i].stage == GFX_SHADERSTAGE_INVALID)
-        continue;
-
-      GLint gl_loc =
-        glGetUniformLocation(gl_prog, desc->texture_samplers[i].glsl_name);
-      _GFX_CHECK_GL_ERROR();
-
-      if (gl_loc != -1) {
-        glUniform1i(gl_loc, gl_tex_slot);
+      if (desc->texture_samplers[i].stage != GFX_SHADERSTAGE_INVALID) {
+        GLint gl_loc =
+          glGetUniformLocation(gl_prog, desc->texture_samplers[i].glsl_name);
         _GFX_CHECK_GL_ERROR();
 
-        shader->gl_texture_slots[i] = (int8_t)gl_tex_slot++;
-        GFX_ASSERT(gl_tex_slot <= gl_max_tex_units);
+        GFX_ASSERT(gl_loc > -1);
 
-        shader->texture_samplers[i] = desc->texture_samplers[i];
-      } else {
-        _GFX_LOG_ERR("IMAGE SAMPLER NOT FOUND IN SHADER");
+        if (gl_loc != -1) {
+          glUniform1i(gl_loc, gl_tex_slot);
+          _GFX_CHECK_GL_ERROR();
+
+          shader->gl_texture_slots[i] = (int8_t)gl_tex_slot++;
+          GFX_ASSERT(gl_tex_slot <= gl_max_tex_units);
+
+          shader->texture_samplers[i] = desc->texture_samplers[i];
+        }
       }
     }
     glUseProgram(0);
 
+    GFX_ASSERT(gl_prog > 0);
     shader->gl_program = gl_prog;
 
   #elif defined(GFX_VULKAN)
@@ -1523,9 +1620,106 @@ void gfx_begin_pass(const gfx_pass *pass) {
   #if defined(GFX_OPENGL_CORE)
   // swapchain pass
 
-  // glDisable(GL_FRAMEBUFFER_SRGB);
-  glBindFramebuffer(GL_FRAMEBUFFER, pass->swapchain.opengl.framebuffer);
-  _GFX_CHECK_GL_ERROR();
+  // If color or resolve attachments are found, we should write to them
+  bool is_backbuffer_pass = false;
+  for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+    if (pass->attachments.colors->id != GFX_INVALID_ID) {
+      is_backbuffer_pass = true;
+    }
+  }
+
+  if (is_backbuffer_pass) { // Write to offscreen attachments
+    // Attach views to global framebuffer object (not default framebuffer)
+    glBindFramebuffer(GL_FRAMEBUFFER, _gfx.framebuffer);
+    _GFX_CHECK_GL_ERROR();
+
+    // TODO renderbuffers?
+
+    for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+      const GLenum gl_attachment = (GLenum)(GL_COLOR_ATTACHMENT0 + i);
+
+      // Attach color views
+      // These views must be in a color-renderable format and all compressed
+      // image formats are not color-renderable and cannot be attached to the
+      // framebuffer: https://wikis.khronos.org/opengl/Framebuffer_Object
+      if (pass->attachments.colors[i].id != GFX_INVALID_ID) {
+        _gfx_tex_view_t *color_view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+          &_gfx.pool_views, pass->attachments.colors[i].id);
+
+        _gfx_image_t *color_image = (_gfx_image_t *)_gfx_pool_ptr(
+          &_gfx.pool_images, color_view->image_ref.id);
+
+        // TODO check for MSAA render buffer, then do this:
+        // glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_attachment,
+        //   GL_RENDERBUFFER, view->gl.msaa_render_buffer);
+
+        const int mip_level     = 0; // TODO
+        const int layer         = 0; // TODO
+        const GLuint gl_target  = color_image->gl_target;
+        const GLuint gl_texture = color_image->gl_texture;
+
+        GFX_ASSERT(color_image->width > 0);
+        GFX_ASSERT(color_image->height > 0);
+
+        GFX_ASSERT(gl_texture != 0);
+        GFX_ASSERT(gl_attachment >= GL_COLOR_ATTACHMENT0 &&
+                   gl_attachment <= GL_COLOR_ATTACHMENT31);
+
+        GFX_ASSERT(glIsTexture(gl_texture)); // texture exists
+        GFX_ASSERT(mip_level >= 0);          // mip must be >= 0
+
+        switch (color_image->image_type) {
+        case GFX_IMAGETYPE_2D: {
+          GFX_ASSERT(gl_target == GL_TEXTURE_2D ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_X ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_X ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_Y ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_Y ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_Z ||
+                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);
+
+          glFramebufferTexture2D(
+            GL_FRAMEBUFFER, gl_attachment, gl_target, gl_texture, mip_level);
+          _GFX_CHECK_GL_ERROR();
+
+          break;
+        }
+        case GFX_IMAGETYPE_CUBE: {
+          // TODO (implement _gfx_gl_cubeface_target() )
+          // glFramebufferTexture2D(GL_FRAMEBUFFER, gl_attachment,
+          //   _gfx_gl_cubeface_target(layer), gl_texture, mip_level);
+          break;
+        }
+        default: {
+          // TODO (layer is not initialized)
+          glFramebufferTextureLayer(
+            GL_FRAMEBUFFER, gl_attachment, gl_texture, mip_level, layer);
+          _GFX_CHECK_GL_ERROR();
+          break;
+        }
+        }
+
+        // Detach unused color views explicitly
+      } else {
+
+        // TODO: when implementing renderbuffers, clear unused with this:
+        // glFramebufferRenderbuffer(
+        //   GL_FRAMEBUFFER, gl_attachment, GL_RENDERBUFFER, 0);
+        // _GFX_CHECK_GL_ERROR();
+
+        glFramebufferTexture2D(
+          GL_FRAMEBUFFER, gl_attachment, GL_TEXTURE_2D, 0, 0);
+        _GFX_CHECK_GL_ERROR();
+      }
+    }
+
+  } else { // If not backbuffer pass
+    // Write to global framebuffer "swapchain"
+    glBindFramebuffer(GL_FRAMEBUFFER, pass->swapchain.opengl.framebuffer);
+    _GFX_CHECK_GL_ERROR();
+  }
+
+  _GFX_CHECK_GL_FRAMEBUFFER();
 
   glViewport(0, 0, pass->width, pass->height);
   _GFX_CHECK_GL_ERROR();
@@ -1559,6 +1753,9 @@ void gfx_begin_pass(const gfx_pass *pass) {
 
 void gfx_end_pass(const gfx_pass *pass) {
   (void)pass;
+
+  _GFX_CHECK_GL_ERROR(); // Debug for missing _GFX_CHECK_GL_ERROR() calls
+
   // resolve multipass render targets
 }
 
@@ -1579,11 +1776,18 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   // glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   // glEnable(GL_MULTISAMPLE);
 
+  GFX_ASSERT(pip);
+  GFX_ASSERT(pip->id != GFX_INVALID_ID);
   _gfx_pipeline_t *pipeline =
     (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, pip->id);
+  GFX_ASSERT(pipeline);
+
+  GFX_ASSERT(pipeline->shader.id != GFX_INVALID_ID);
   _gfx_shader_t *shader =
     (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
+  GFX_ASSERT(shader);
 
+  GFX_ASSERT(shader->gl_program != 0);
   glUseProgram(shader->gl_program);
   _GFX_CHECK_GL_ERROR();
 
@@ -1609,20 +1813,19 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
 void gfx_use_bindings(const gfx_bindings *binds) {
   (void)binds;
 
-  GFX_ASSERT(
-    _gfx.pipeline); // Pipeline must be bound when calling gfx_use_bindings
+  // Pipeline must be bound when calling gfx_use_bindings
+  GFX_ASSERT(_gfx.pipeline);
+  _gfx_pipeline_t *pipeline =
+    (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, _gfx.pipeline->id);
 
   #if defined(GFX_OPENGL_CORE)
 
   // TODO:
-  // bind texture samplers
   // bind storage buffer and images
   // vertex attributes:
   // - glVertexAttribDivisor
   // memory barriers
 
-  _gfx_pipeline_t *pipeline =
-    (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, _gfx.pipeline->id);
   _gfx_shader_t *shader =
     (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
 
@@ -1632,6 +1835,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
     const gfx_view tex_view_handle   = shader->texture_samplers[i].texture_view;
     const gfx_sampler sampler_handle = shader->texture_samplers[i].sampler;
+
     _gfx_tex_view_t *tex_view =
       (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, tex_view_handle.id);
     _gfx_image_t *image =
@@ -1655,7 +1859,6 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, binds->vertex_buffer.id);
 
   GLuint gl_vbuf = vbuf->gl_buf;
-  GFX_ASSERT(gl_vbuf != 0);
 
   glBindBuffer(GL_ARRAY_BUFFER, gl_vbuf);
   _GFX_CHECK_GL_ERROR();
@@ -1676,12 +1879,19 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     GLsizei stride        = pipeline->attributes[i].stride;
     const GLvoid *pointer = pipeline->attributes[i].pointer;
 
+    GFX_ASSERT(size >= 1 && size <= 4);
+    GFX_ASSERT(type == GL_BYTE || type == GL_UNSIGNED_BYTE ||
+               type == GL_SHORT || type == GL_UNSIGNED_SHORT ||
+               type == GL_INT || type == GL_UNSIGNED_INT || type == GL_FLOAT ||
+               type == GL_DOUBLE);
+    GFX_ASSERT(stride >= 0);
+
     glVertexAttribPointer(index, size, type, normalized, stride, pointer);
     _GFX_CHECK_GL_ERROR();
   }
 
   #elif defined(GFX_VULKAN)
-                    // TODO
+      // TODO
   #endif
 }
 
@@ -1734,6 +1944,7 @@ void gfx_flush() {
 void _gfx_init_backend(const gfx_config *cfg) {
   (void)cfg;
   #if defined(GFX_OPENGL_CORE)
+
   _GFX_CHECK_GL_ERROR();
 
   glGenVertexArrays(1, &_gfx.vao); // global mutable vertex array object
@@ -1741,7 +1952,7 @@ void _gfx_init_backend(const gfx_config *cfg) {
   glBindVertexArray(_gfx.vao);
   _GFX_CHECK_GL_ERROR();
 
-  glGenFramebuffers(1, &_gfx.fb); // global mutable framebuffer
+  glGenFramebuffers(1, &_gfx.framebuffer); // global mutable framebuffer
   _GFX_CHECK_GL_ERROR();
 
       // glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); ?
@@ -1855,7 +2066,7 @@ void _gfx_shut_backend(void) {
 
   glDeleteVertexArrays(1, &_gfx.vao);
   _GFX_CHECK_GL_ERROR();
-  glDeleteFramebuffers(1, &_gfx.fb);
+  glDeleteFramebuffers(1, &_gfx.framebuffer);
   _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
