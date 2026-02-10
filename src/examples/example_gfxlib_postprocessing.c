@@ -33,8 +33,8 @@ int main(void) {
   if (!glfwInit())
     exit(EXIT_FAILURE);
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
   const int window_w = 640;
@@ -145,7 +145,7 @@ int main(void) {
   };
 
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert = "#version 330 core\n"
+    .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec4 v_col0;\n"
             "layout (location = 2) in vec2 v_texcoord0;\n"
@@ -157,7 +157,7 @@ int main(void) {
             "   uv          = v_texcoord0;\n"
             "   color       = v_col0;\n"
             "}\0",
-    .frag = "#version 330 core\n"
+    .frag = "#version 460 core\n"
             "uniform sampler2D tex;\n"
             "in  vec2 uv;\n"
             "in  vec4 color;\n"

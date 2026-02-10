@@ -2,7 +2,7 @@
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
 
-#if defined(GLAD_OPENGL_33_CORE)
+#if defined(GLAD_OPENGL_46_CORE)
   #define GLAD_GL_IMPLEMENTATION
   #include <glad/glad.h>
 #else
@@ -31,8 +31,8 @@ int main(void) {
   if (!glfwInit())
     exit(EXIT_FAILURE);
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
   GLFWwindow *window =

@@ -16,7 +16,7 @@ set_target_properties(glfw update_mappings PROPERTIES FOLDER "ext/glfw-3.4")
 # )
 
 # Glad
-add_subdirectory(glad_opengl_33_core)
+add_subdirectory(glad_opengl_46_core)
 
 # Vecmath
 add_subdirectory(vecmath)

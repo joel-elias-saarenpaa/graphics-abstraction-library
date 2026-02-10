@@ -33,8 +33,8 @@ int main(void) {
   if (!glfwInit())
     exit(EXIT_FAILURE);
 
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
   GLFWwindow *window = glfwCreateWindow(640, 480, "Hello Triangle", NULL, NULL);
@@ -86,7 +86,7 @@ int main(void) {
   });
 
   gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert = "#version 330 core\n"
+    .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec4 v_col0;\n"
             "out vec4 color;\n"
@@ -95,7 +95,7 @@ int main(void) {
             "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
             "   color = v_col0;\n"
             "}\0",
-    .frag = "#version 330 core\n"
+    .frag = "#version 460 core\n"
             "in vec4 color;\n"
             "out vec4 FragColor;\n"
             "void main()\n"

@@ -1,5 +1,5 @@
 set(GLAD_LIB_NAME glad)
-set(EXT_GLAD_DIR ${CMAKE_SOURCE_DIR}/ext/glad_opengl_33_core)
+set(EXT_GLAD_DIR ${CMAKE_SOURCE_DIR}/ext/glad_opengl_46_core)
 add_library(${GLAD_LIB_NAME} STATIC 
 	${EXT_GLAD_DIR}/src/glad.c
 )
@@ -11,4 +11,4 @@ target_include_directories(${GLAD_LIB_NAME} INTERFACE
 target_include_directories(${GLAD_LIB_NAME} PUBLIC 
 	${EXT_GLAD_DIR}/include
 )
-target_compile_definitions(${GLAD_LIB_NAME} PUBLIC GLAD_OPENGL_33_CORE)
+target_compile_definitions(${GLAD_LIB_NAME} PUBLIC GLAD_OPENGL_46_CORE)
