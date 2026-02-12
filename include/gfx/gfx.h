@@ -20,6 +20,7 @@
 enum {
   GFX_MAX_VERTEX_ATTRIBUTES       = 16,
   GFX_MAX_VERTEXBUFFER_BINDSLOTS  = 8,
+  GFX_MAX_STORAGEBUFFER_BINDSLOTS = 8,
   GFX_MAX_COLOR_ATTACHMENTS       = 8,
   GFX_MAX_VIEW_BINDSLOTS          = 32,
   GFX_MAX_SHADER_TEXTURE_SAMPLERS = 32,
@@ -265,6 +266,7 @@ typedef struct _gfx_swapchain {
 typedef struct _gfx_bindings {
   gfx_buffer vertex_buffer;
   gfx_buffer index_buffer;
+  gfx_buffer storage_buffers[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
   // gfx_view views[GFX_MAX_VIEW_BINDSLOTS];
   // gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
 } gfx_bindings;
@@ -1829,6 +1831,21 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   _gfx_shader_t *shader =
     (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
 
+  for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+    gfx_buffer ssbo_handle = binds->storage_buffers[i];
+
+    if (ssbo_handle.id == GFX_INVALID_ID)
+      continue;
+
+    _gfx_buffer_t *buf =
+      (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, ssbo_handle.id);
+    GLuint gl_buf = buf->gl_buf;
+
+    // TODO: Implement buffer offsets: "glBindBufferRange"
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, gl_buf);
+    _GFX_CHECK_GL_ERROR();
+  }
+
   for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
     if (shader->texture_samplers[i].stage == GFX_SHADERSTAGE_INVALID)
       continue;
@@ -1912,19 +1929,25 @@ void gfx_draw(
       // TODO: Primitive Restart
 
     #if defined(GFX_DEBUG)
-
   GLint bound_vbo = 0;
   glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &bound_vbo);
   _GFX_CHECK_GL_ERROR();
   GFX_ASSERT(bound_vbo != 0);
-
     #endif
 
-  GLenum mode   = pipeline->gl_primitive;
-  GLint first   = base_element;
-  GLsizei count = num_elements;
-  glDrawArrays(mode, first, count);
-  _GFX_CHECK_GL_ERROR();
+  const bool is_instanced     = num_instances > 1;
+  const GLenum mode           = pipeline->gl_primitive;
+  const GLint first           = base_element;
+  const GLsizei count         = num_elements;
+  const GLsizei instancecount = num_instances;
+
+  if (is_instanced) {
+    glDrawArraysInstanced(mode, first, count, instancecount);
+    _GFX_CHECK_GL_ERROR();
+  } else {
+    glDrawArrays(mode, first, count);
+    _GFX_CHECK_GL_ERROR();
+  }
 
   #elif defined(GFX_VULKAN)
       // TODO

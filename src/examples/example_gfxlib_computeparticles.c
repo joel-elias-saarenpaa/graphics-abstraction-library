@@ -1,6 +1,9 @@
+#include <math.h>
+#include <stdalign.h>
 #include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
+#include <time.h>   // srand(time)
 
 #define GFX_IMPL
 #define GFX_DEBUG
@@ -11,6 +14,8 @@
 #include <glad/glad.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+
+#include <vecmath.h>
 
 static void error_callback(int error, const char *description) {
   (void)error;
@@ -25,9 +30,13 @@ static void key_callback(
     glfwSetWindowShouldClose(window, GLFW_TRUE);
 }
 
+typedef struct Camera {
+  mat44_t view_proj;
+} Camera;
+
 typedef struct Particle {
-  float pos[4];
-  float color[4];
+  vec4_t pos;
+  vec4_t color;
 } Particle;
 
 int main(void) {
@@ -72,23 +81,62 @@ int main(void) {
     .opengl = {.framebuffer = 0},
   };
 
-  const int num_particles = 100;
-  Particle particle_data[num_particles];
+  srand(time(NULL));
+
+  // right-handed directions:
+  // right = +X (1,  0,  0)
+  // up    = +Y (0,  1,  0)
+  // dir   = -Z (0,  0, -1)
+
+  vec3_t cam_pos        = {.x = 0, .y = 0, .z = 5}; // "eye"
+  vec3_t cam_lookat_pos = {.x = 0, .y = 0, .z = 0}; // "at"
+  float cam_dist        = vec3_distance(cam_pos, cam_lookat_pos);
+  vec3_t cam_up_rh      = {.x = 0, .y = 1, .z = 0}; // right-handed "up"
+
+  float fov       = vecmath_radians(60.0f);
+  float aspect    = (float)window_w / (float)window_h;
+  float clip_near = 0.01f;
+  float clip_far  = 1000.0f;
+
+  // Using right-handed matrices for OpenGL
+  mat44_t cam_view = mat44_look_at_rh(cam_pos, cam_lookat_pos, cam_up_rh);
+  mat44_t cam_proj = mat44_perspective_fov_rh(fov, aspect, clip_near, clip_far);
+  mat44_t view_proj = mat44_mul_mat44(cam_view, cam_proj);
+
+  Camera cam = {.view_proj = view_proj};
+
+  gfx_buffer camera_ssbo = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = &cam,
+    .size  = sizeof(cam),
+    .type  = GFX_TYPE_STORAGE,
+    .usage = GFX_USAGE_DYNAMIC,
+  });
+
+  const int num_particles   = pow(2, 16);
+  size_t particle_data_size = sizeof(Particle) * num_particles;
+
+  // Using malloc, since stack allocation limit is likely 1MB
+  Particle *particle_data = malloc(particle_data_size);
+  if (!particle_data)
+    exit(EXIT_FAILURE);
+
   for (int i = 0; i < num_particles; i++) {
-    particle_data[i].pos[0]   = rand() % 20;
-    particle_data[i].pos[1]   = rand() % 20;
-    particle_data[i].pos[2]   = rand() % 20;
-    particle_data[i].pos[3]   = 0;
-    const float color         = (double)rand() / RAND_MAX;
-    particle_data[i].color[0] = color;
-    particle_data[i].color[1] = color;
-    particle_data[i].color[2] = color;
-    particle_data[i].color[3] = 1;
+    particle_data[i].pos.x =
+      (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist - 1.0f);
+    particle_data[i].pos.y =
+      (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist - 1.0f);
+    particle_data[i].pos.z = 0.0f;
+    particle_data[i].pos.w = 1.0f;
+
+    particle_data[i].color.x = (float)rand() / RAND_MAX;
+    particle_data[i].color.y = (float)rand() / RAND_MAX;
+    particle_data[i].color.z = (float)rand() / RAND_MAX;
+    particle_data[i].color.w = 1.0f;
   }
 
   gfx_buffer particle_ssbo = gfx_make_buf(&(gfx_buffer_desc){
     .data  = particle_data,
-    .size  = sizeof(particle_data),
+    .size  = particle_data_size,
     .type  = GFX_TYPE_STORAGE,
     .usage = GFX_USAGE_DYNAMIC,
   });
@@ -143,8 +191,13 @@ int main(void) {
     .usage = GFX_USAGE_STATIC,
   });
 
-  gfx_bindings quad_bindings = {
+  gfx_bindings particle_mesh_bindings = {
     .vertex_buffer = quad_vertex_buffer,
+    .storage_buffers =
+      {
+        [0] = camera_ssbo,
+        [1] = particle_ssbo,
+      },
   };
 
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
@@ -156,8 +209,7 @@ layout (location = 1) in vec4 v_col0;
 layout (location = 2) in vec2 v_texcoord0;
 
 layout (std430, binding = 0) buffer Camera {
-    mat4 projection;
-    mat4 view;
+    mat4 view_proj;
 };
 
 struct Particle {
@@ -172,11 +224,11 @@ out vec2 uv;
 out vec4 color;
 
 void main() {
-  Particle p  = particles[gl_InstanceID];
-   
-  gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0) * p.pos; 
+  vec4 v_pos4 = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);
+  vec4 p_pos  = particles[gl_InstanceID].pos;
+  gl_Position = view_proj * (v_pos4 + p_pos);
   uv          = v_texcoord0;
-  color       = v_col0;
+  color       = v_col0 * particles[gl_InstanceID].color;
 }
 )",
     .frag = R"(
@@ -234,7 +286,7 @@ void main() {
   while (!glfwWindowShouldClose(window)) {
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
-    gfx_use_bindings(&quad_bindings);
+    gfx_use_bindings(&particle_mesh_bindings);
     const int instance_count = num_particles;
     gfx_draw(0, 6, instance_count); // instanced draw
     gfx_end_pass(&geometry_pass);
