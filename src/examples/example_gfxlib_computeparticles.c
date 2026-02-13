@@ -3,7 +3,7 @@
 #include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
-#include <time.h>   // srand(time)
+#include <time.h>   // srand(time), timespec
 
 #define GFX_IMPL
 #define GFX_DEBUG
@@ -30,14 +30,30 @@ static void key_callback(
     glfwSetWindowShouldClose(window, GLFW_TRUE);
 }
 
-typedef struct Camera {
-  mat44_t view_proj;
-} Camera;
+double get_time_seconds() {
+  struct timespec ts;
+  timespec_get(&ts, TIME_UTC);
+  return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
 
-typedef struct Particle {
+typedef struct {
+  mat44_t view_proj;
+} camera_t;
+
+typedef struct {
   vec4_t pos;
   vec4_t color;
-} Particle;
+  vec4_t vel;
+  vec4_t lifetime;
+} particle_t;
+
+typedef struct {
+  float time;
+  float dt;
+  int num_particles;
+  float gravity;
+  float reset_y;
+} particle_compute_params_t;
 
 int main(void) {
   glfwSetErrorCallback(error_callback);
@@ -52,8 +68,8 @@ int main(void) {
   const int window_w = 640;
   const int window_h = 480;
 
-  GLFWwindow *window =
-    glfwCreateWindow(window_w, window_h, "Post-processing Example", NULL, NULL);
+  GLFWwindow *window = glfwCreateWindow(
+    window_w, window_h, "Compute-particles Example", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);
@@ -103,7 +119,7 @@ int main(void) {
   mat44_t cam_proj = mat44_perspective_fov_rh(fov, aspect, clip_near, clip_far);
   mat44_t view_proj = mat44_mul_mat44(cam_view, cam_proj);
 
-  Camera cam = {.view_proj = view_proj};
+  camera_t cam = {.view_proj = view_proj};
 
   gfx_buffer camera_ssbo = gfx_make_buf(&(gfx_buffer_desc){
     .data  = &cam,
@@ -112,26 +128,37 @@ int main(void) {
     .usage = GFX_USAGE_DYNAMIC,
   });
 
-  const int num_particles   = pow(2, 16);
-  size_t particle_data_size = sizeof(Particle) * num_particles;
+  const int num_particles   = 128;
+  const float reset_y       = -5.0f;
+  size_t particle_data_size = sizeof(particle_t) * num_particles;
 
   // Using malloc, since stack allocation limit is likely 1MB
-  Particle *particle_data = malloc(particle_data_size);
+  particle_t *particle_data = malloc(particle_data_size);
   if (!particle_data)
     exit(EXIT_FAILURE);
 
   for (int i = 0; i < num_particles; i++) {
     particle_data[i].pos.x =
-      (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist - 1.0f);
-    particle_data[i].pos.y =
-      (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist - 1.0f);
+      (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist + 1.5f);
+    particle_data[i].pos.y = reset_y * 2;
+    // (((float)rand() / RAND_MAX - 0.5f) * 2.0f) * (cam_dist - 1.0f);
     particle_data[i].pos.z = 0.0f;
     particle_data[i].pos.w = 1.0f;
 
     particle_data[i].color.x = (float)rand() / RAND_MAX;
     particle_data[i].color.y = (float)rand() / RAND_MAX;
     particle_data[i].color.z = (float)rand() / RAND_MAX;
-    particle_data[i].color.w = 1.0f;
+    particle_data[i].color.w = 0.0f;
+
+    particle_data[i].vel.x = 0;
+    particle_data[i].vel.y = 0;
+    particle_data[i].vel.z = 0;
+    particle_data[i].vel.w = 0;
+
+    particle_data[i].lifetime.x = 0;
+    particle_data[i].lifetime.y = 0;
+    particle_data[i].lifetime.z = 0;
+    particle_data[i].lifetime.w = (float)rand();
   }
 
   gfx_buffer particle_ssbo = gfx_make_buf(&(gfx_buffer_desc){
@@ -195,9 +222,122 @@ int main(void) {
     .vertex_buffer = quad_vertex_buffer,
     .storage_buffers =
       {
-        [0] = camera_ssbo,
-        [1] = particle_ssbo,
+        [0] = particle_ssbo,
+        [1] = camera_ssbo,
       },
+  };
+
+  gfx_shader particle_compute_shader = gfx_make_shader(&(gfx_shader_desc){
+    .compute = R"(
+#version 460 core
+
+layout (local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+uniform float time;
+uniform float dt;
+uniform int num_particles;
+uniform float gravity;      // e.g., 9.8
+uniform float reset_y;      // y threshold to reset
+
+struct particle_t {
+  vec4 pos;
+  vec4 color;
+  vec4 vel;
+  vec4 lifetime;
+};
+
+layout (std430, binding = 0) buffer particles_t {
+  particle_t particles[];
+};
+
+uint hash(uvec2 v) {
+  return uint((v.x * 73856093u) ^ (v.y * 19349663u));
+}
+
+float rand(uint seed) {
+  seed = (seed ^ 61u) ^ (seed >> 16u);
+  seed *= 9u;
+  seed = seed ^ (seed >> 4u);
+  seed *= 0x27d4eb2du;
+  seed = seed ^ (seed >> 15u);
+  return float(seed % 1000u) / 1000.0;
+}
+
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= uint(num_particles)) return;
+
+    particle_t p = particles[gid];
+
+    // Update color 
+    if(p.lifetime.x <= 0.01) {
+      p.color.a = 0;
+    }
+    else {
+      p.color.a = 1 - mix(0, p.lifetime.y, p.lifetime.x);
+    }
+    
+    // Update lifetime
+    p.lifetime.x += dt;
+
+    // Apply gravity
+    p.vel.y -= gravity * dt;
+
+    // Update position
+    p.pos.xy += p.vel.xy * dt;
+
+    if (p.pos.y <= reset_y) {
+      uint seed  = uint(p.lifetime.w); // lifetime.w == instance seed
+
+      // Generate random wait time between 0 and x seconds
+      float avg_fallspeed = 10.0;
+      float wait = rand(seed);
+
+      // Only reset particle if lifetime.x exceeded wait time
+      if (p.lifetime.x >= wait) {
+        p.pos.y       = -reset_y;
+        p.vel.y       = -rand(seed + 1u) * avg_fallspeed;  // separate seed for velocity
+        p.lifetime.x  = 0;
+        p.lifetime.y  = 1.0;
+        p.color.a     = 0;
+      }
+    }
+
+
+    particles[gid] = p;
+}
+
+)",
+    .uniform_blocks[0] =
+      {
+        .stage = GFX_SHADERSTAGE_COMPUTE,
+        .size  = sizeof(particle_compute_params_t),
+        .glsl_uniforms =
+          {
+            // clang-format off
+            [0] = {.glsl_name = "time",          .format = GFX_UNIFORM_FORMAT_FLOAT},
+            [1] = {.glsl_name = "dt",            .format = GFX_UNIFORM_FORMAT_FLOAT},
+            [2] = {.glsl_name = "num_particles", .format = GFX_UNIFORM_FORMAT_INT},
+            [3] = {.glsl_name = "gravity",       .format = GFX_UNIFORM_FORMAT_FLOAT},
+            [4] = {.glsl_name = "reset_y",       .format = GFX_UNIFORM_FORMAT_FLOAT},
+            // clang-format on 
+          },
+      },
+  });
+
+  gfx_pass particle_compute_pass = {
+    .is_compute = true,
+  };
+
+  gfx_pipeline particle_compute_pipeline =
+    gfx_make_pipeline(&(gfx_pipeline_desc){
+      .is_compute = true,
+      .shader     = particle_compute_shader,
+    });
+
+  gfx_bindings particle_compute_bindings = {
+    .storage_buffers[0] = particle_ssbo,
   };
 
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
@@ -208,16 +348,19 @@ layout (location = 0) in vec3 v_pos;
 layout (location = 1) in vec4 v_col0;
 layout (location = 2) in vec2 v_texcoord0;
 
-layout (std430, binding = 0) buffer Camera {
-    mat4 view_proj;
+struct particle_t {
+  vec4 pos;
+  vec4 color;
+  vec4 vel;
+  vec4 lifetime;
 };
 
-struct Particle {
-    vec4 pos;
-    vec4 color;
+layout (std430, binding = 0) buffer particles_t {
+  particle_t particles[];
 };
-layout (std430, binding = 1) buffer Particles {
-    Particle particles[];
+
+layout (std430, binding = 1) buffer camera_t {
+    mat4 view_proj;
 };
 
 out vec2 uv;
@@ -247,9 +390,9 @@ void main() {
 )",
     .attributes =
       {
-        [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
-        [1] = {.name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
-        [2] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
       },
     .texture_samplers =
       {
@@ -265,14 +408,28 @@ void main() {
 
   gfx_pipeline geometry_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
     .shader = geometry_shader,
-    .attributes =
+    .attributes = 
       {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
     .primitive = GFX_PRIMITIVE_TRIANGLES,
-  });
+    .colors[0] = {
+      // How each color attachment stores its data in the framebuffer 
+      .pixel_format = GFX_PIXELFORMAT_RGBA8,
+      // Standard alpha blending
+      .blend = { 
+        .enabled = true,
+        .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
+        .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+        .op_rgb = GFX_BLEND_ADD,
+        .src_factor_alpha = GFX_BLEND_ONE,
+        .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+        .op_alpha = GFX_BLEND_ADD,
+      },
+    },
+  }); 
 
   gfx_pass geometry_pass = {
     .width        = window_w,
@@ -283,7 +440,29 @@ void main() {
     .swapchain    = swapchain,
   };
 
+  double t0 = get_time_seconds();
   while (!glfwWindowShouldClose(window)) {
+    double t1 = get_time_seconds();
+    double dt = t1 - t0;
+    t0        = t1;
+
+    gfx_begin_pass(&particle_compute_pass);
+    gfx_use_pipeline(&particle_compute_pipeline);
+    gfx_use_bindings(&particle_compute_bindings);
+    const int uniform_buffer_slot    = 0;
+    particle_compute_params_t params = {
+      .time          = (float)t1,
+      .dt            = (float)dt,
+      .num_particles = (int)num_particles,
+      .gravity       = 9.8f,
+      .reset_y       = reset_y,
+    };
+    gfx_use_uniforms(uniform_buffer_slot, &params, sizeof(params));
+    const int local_size_x = 64;
+    const int num_groups_x = (num_particles + local_size_x - 1) / local_size_x;
+    gfx_dispatch(num_groups_x, 1, 1);
+    gfx_end_pass(&particle_compute_pass);
+
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
     gfx_use_bindings(&particle_mesh_bindings);

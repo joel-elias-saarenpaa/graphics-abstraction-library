@@ -106,13 +106,13 @@ int main(void) {
       {
         [0] =
           {
-            .name   = "v_pos",
-            .format = GFX_VERTEX_FORMAT_VEC3,
+            .glsl_name = "v_pos",
+            .format    = GFX_VERTEX_FORMAT_VEC3,
           },
         [1] =
           {
-            .name   = "v_col0",
-            .format = GFX_VERTEX_FORMAT_VEC4,
+            .glsl_name = "v_col0",
+            .format    = GFX_VERTEX_FORMAT_VEC4,
           },
       },
   });

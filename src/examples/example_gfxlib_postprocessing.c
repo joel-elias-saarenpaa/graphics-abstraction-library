@@ -168,9 +168,9 @@ int main(void) {
             "}\n\0",
     .attributes =
       {
-        [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
-        [1] = {.name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
-        [2] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
       },
     .texture_samplers =
       {
@@ -277,8 +277,8 @@ int main(void) {
 
     .attributes =
       {
-        [0] = {.name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
-        [1] = {.name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
       },
     .texture_samplers =
       {
