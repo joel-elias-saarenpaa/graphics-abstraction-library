@@ -120,4 +120,5 @@ target_link_libraries(gfx_ex_basic-3d-environment
   PRIVATE glfw
   PRIVATE glad
   PRIVATE assimp 
+  PRIVATE stb_image 
 )
