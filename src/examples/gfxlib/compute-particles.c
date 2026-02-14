@@ -414,7 +414,7 @@ void main() {
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
-    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
     .colors[0] = {
       // How each color attachment stores its data in the framebuffer 
       .pixel_format = GFX_PIXELFORMAT_RGBA8,

@@ -99,7 +99,7 @@ int main(void) {
   // clang-format on
 
   gfx_image grid_image = gfx_make_image(&(gfx_image_desc){
-    .data         = &pixels,
+    .data         = pixels,
     .size         = sizeof(pixels),
     .width        = 4,
     .height       = 4,
@@ -192,7 +192,7 @@ int main(void) {
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
-    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
   });
 
   gfx_pass geometry_pass = {
@@ -300,7 +300,7 @@ int main(void) {
           [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
           [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
         },
-      .primitive = GFX_PRIMITIVE_TRIANGLES,
+      .primitive_format = GFX_PRIMITIVE_TRIANGLES,
     });
 
   gfx_pass post_processing_pass = {

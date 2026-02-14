@@ -117,9 +117,12 @@ typedef enum _gfx_compare_func {
 // color target state
 
 typedef struct _gfx_depth {
-  gfx_compare_func compare_func;
   gfx_pixel_format pixel_format;
+  gfx_compare_func compare_func;
   bool is_write;
+  float bias;
+  float bias_slope_scale;
+  float bias_clamp;
 } gfx_depth;
 
 typedef enum _gfx_blend_factor {
@@ -246,7 +249,13 @@ typedef enum _gfx_primitive_type {
   GFX_PRIMITIVE_LINE_STRIP,
   GFX_PRIMITIVE_TRIANGLES,
   GFX_PRIMITIVE_TRIANGLE_STRIP,
-} gfx_primitive_type;
+} gfx_primitive_format;
+
+typedef enum _gfx_index_type {
+  GFX_INDEX_FORMAT_NONE,
+  GFX_INDEX_FORMAT_UINT16,
+  GFX_INDEX_FORMAT_UINT32,
+} gfx_index_format;
 
 typedef enum _gfx_shader_stage {
   GFX_SHADERSTAGE_INVALID,
@@ -364,8 +373,10 @@ typedef struct _gfx_pipeline_desc {
   bool is_compute;
   gfx_shader shader;
   gfx_vertex_pipeline_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
-  gfx_primitive_type primitive;
+  gfx_primitive_format primitive_format;
+  gfx_index_format index_format;
   gfx_color_target_state colors[GFX_MAX_COLOR_ATTACHMENTS];
+  gfx_depth depth;
 } gfx_pipeline_desc;
 
 typedef struct _gfx_image_desc {
@@ -850,7 +861,9 @@ typedef struct _gfx_gl_pipeline_t {
 
   gfx_gl_pipeline_attribute_t attributes[GFX_MAX_VERTEX_ATTRIBUTES];
   GLenum gl_primitive;
+  GLenum gl_index_format;
   gfx_blend gl_blend[GFX_MAX_COLOR_ATTACHMENTS];
+  gfx_depth depth;
 
 } _gfx_gl_pipeline_t;
 typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
@@ -1118,6 +1131,28 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
 
     glBindBuffer(gl_target, gl_buf);
     _GFX_CHECK_GL_ERROR();
+
+    // Make sure buffer is bound
+    GFX_ASSERT(glIsBuffer(gl_buf) == GL_TRUE);
+
+    // Check target
+    GFX_ASSERT(
+      gl_target == GL_ARRAY_BUFFER || gl_target == GL_ELEMENT_ARRAY_BUFFER ||
+      gl_target == GL_COPY_READ_BUFFER || gl_target == GL_COPY_WRITE_BUFFER ||
+      gl_target == GL_PIXEL_PACK_BUFFER || gl_target == GL_PIXEL_UNPACK_BUFFER);
+
+    // Check size
+    GFX_ASSERT(size > 0);
+
+    // Check usage
+    GFX_ASSERT(gl_usage == GL_STATIC_DRAW || gl_usage == GL_DYNAMIC_DRAW ||
+               gl_usage == GL_STREAM_DRAW || gl_usage == GL_STATIC_READ ||
+               gl_usage == GL_DYNAMIC_READ || gl_usage == GL_STREAM_READ ||
+               gl_usage == GL_STATIC_COPY || gl_usage == GL_DYNAMIC_COPY ||
+               gl_usage == GL_STREAM_COPY);
+
+    // Check data pointer (optional, NULL is allowed)
+    GFX_ASSERT(data != (void *)-1);
 
     glBufferData(gl_target, size, data, gl_usage);
     _GFX_CHECK_GL_ERROR();
@@ -1844,8 +1879,8 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       } // end of for loop
 
       GLenum primitive = GL_TRIANGLES;
-      GFX_ASSERT(desc->primitive != GFX_PRIMITIVE_INVALID);
-      switch (desc->primitive) {
+      GFX_ASSERT(desc->primitive_format != GFX_PRIMITIVE_INVALID);
+      switch (desc->primitive_format) {
       case GFX_PRIMITIVE_INVALID:
         break;
       case GFX_PRIMITIVE_POINTS:
@@ -1865,6 +1900,23 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
         break;
       }
       pipeline->gl_primitive = primitive;
+
+      GLenum gl_index_format = 0;
+      switch (desc->index_format) {
+      case GFX_INDEX_FORMAT_NONE:
+        gl_index_format = 0;
+        break;
+      case GFX_INDEX_FORMAT_UINT16:
+        gl_index_format = GL_UNSIGNED_SHORT;
+        break;
+      case GFX_INDEX_FORMAT_UINT32:
+        gl_index_format = GL_UNSIGNED_INT;
+        break;
+      }
+
+      pipeline->gl_index_format = gl_index_format;
+
+      pipeline->depth = desc->depth;
     }
 
   #elif defined(GFX_VULKAN)
@@ -2090,8 +2142,6 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   #if defined(GFX_OPENGL_CORE)
 
   // TODO:
-  // glDepthFunc
-  // glDepthMask
   // glPolygonOffset
   // glEnable(GL_STENCIL_TEST)
   // glColorMask
@@ -2117,6 +2167,7 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   _GFX_CHECK_GL_ERROR();
 
   if (!pipeline->is_compute) {
+
     // Toggle vertex attributes
     // VAO is already bound globally
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
@@ -2128,12 +2179,22 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
       _GFX_CHECK_GL_ERROR();
     }
 
+    // Set depth
+    GLenum gl_depth_func = _gfx_gl_compare_func(pipeline->depth.compare_func);
+    GFX_ASSERT(pipeline->depth.is_write && gl_depth_func != 0);
+
+    glDepthFunc(gl_depth_func);
+    glDepthMask(pipeline->depth.is_write);
+
+    // TODO: Implement depth bias etc.
+
     // Set blend state (per color state is only available in 4.0+ OpenGL)
     for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
       const gfx_blend *blend = &pipeline->gl_blend[i];
       if (blend->op_rgb == GFX_BLEND_OPERATION_INVALID ||
           blend->op_alpha == GFX_BLEND_OPERATION_INVALID)
-        continue;
+        glDisablei(GL_BLEND, i);
+      continue;
 
       if (blend->enabled) {
         glEnablei(GL_BLEND, i); // Only in OpenGL 4.0+
@@ -2229,15 +2290,29 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   if (!pipeline->is_compute) {
     _gfx_buffer_t *vbuf = (_gfx_buffer_t *)_gfx_pool_ptr(
       &_gfx.pool_buffers, binds->vertex_buffer.id);
+    GFX_ASSERT(vbuf);
 
     GLuint gl_vbuf = vbuf->gl_buf;
 
     glBindBuffer(GL_ARRAY_BUFFER, gl_vbuf);
     _GFX_CHECK_GL_ERROR();
 
+    if (pipeline->gl_index_format != GFX_INDEX_FORMAT_NONE) {
+      _gfx_buffer_t *ibuf = (_gfx_buffer_t *)_gfx_pool_ptr(
+        &_gfx.pool_buffers, binds->index_buffer.id);
+      GFX_ASSERT(ibuf);
+
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibuf->gl_buf);
+    } else {
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    }
+
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (shader->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
         continue; // Do nothing with attributes that are not found in the shader
+
+      if (pipeline->attributes[i].size <= 0)
+        continue;
 
       // TODO:
       // Should the index be "i" or should it be cached somehow?
@@ -2252,6 +2327,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
       const GLvoid *pointer = pipeline->attributes[i].pointer;
 
       GFX_ASSERT(size >= 1 && size <= 4);
+
       GFX_ASSERT(type == GL_BYTE || type == GL_UNSIGNED_BYTE ||
                  type == GL_SHORT || type == GL_UNSIGNED_SHORT ||
                  type == GL_INT || type == GL_UNSIGNED_INT ||
@@ -2396,17 +2472,42 @@ void gfx_draw(
     #endif
 
   const bool is_instanced     = num_instances > 1;
+  const bool is_indexed       = pipeline->gl_index_format != 0;
   const GLenum mode           = pipeline->gl_primitive;
   const GLint first           = base_element;
   const GLsizei count         = num_elements;
   const GLsizei instancecount = num_instances;
 
-  if (is_instanced) {
-    glDrawArraysInstanced(mode, first, count, instancecount);
+  if (is_indexed) {
+    #if defined(GFX_DEBUG)
+    GLint bound_ibo = 0;
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &bound_ibo);
     _GFX_CHECK_GL_ERROR();
+    GFX_ASSERT(bound_ibo != 0);
+    #endif
+
+    const GLenum type   = pipeline->gl_index_format;
+    const void *indices = (void *)(intptr_t)(first * sizeof(unsigned int));
+
+    if (is_instanced) {
+      glDrawElementsInstanced(mode,
+        count, // number of indices to draw
+        type,
+        indices, // offset into index buffer
+        instancecount);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glDrawElements(mode, count, type, indices);
+      _GFX_CHECK_GL_ERROR();
+    }
   } else {
-    glDrawArrays(mode, first, count);
-    _GFX_CHECK_GL_ERROR();
+    if (is_instanced) {
+      glDrawArraysInstanced(mode, first, count, instancecount);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glDrawArrays(mode, first, count);
+      _GFX_CHECK_GL_ERROR();
+    }
   }
 
   #elif defined(GFX_VULKAN)
@@ -2438,6 +2539,20 @@ void _gfx_init_backend(const gfx_config *cfg) {
   glGenFramebuffers(1, &_gfx.framebuffer); // global mutable framebuffer
   _GFX_CHECK_GL_ERROR();
 
+  glEnable(GL_CULL_FACE);
+  _GFX_CHECK_GL_ERROR();
+  glCullFace(GL_BACK);
+  _GFX_CHECK_GL_ERROR();
+  glFrontFace(GL_CCW);
+  _GFX_CHECK_GL_ERROR();
+
+  for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+    glDisablei(GL_BLEND, i); // Only in OpenGL 4.0+
+    _GFX_CHECK_GL_ERROR();
+  }
+
+  glEnable(GL_DEPTH_TEST);
+
       // glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); ?
 
   #elif defined(GFX_VULKAN)
@@ -2446,7 +2561,7 @@ void _gfx_init_backend(const gfx_config *cfg) {
 }
 
 void _gfx_init_mem_pools(const gfx_config *cfg) {
-  size_t buffer_pool_size   = 64;
+  size_t buffer_pool_size   = 512;
   size_t image_pool_size    = 64;
   size_t view_pool_size     = 64;
   size_t sampler_pool_size  = 64;

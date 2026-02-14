@@ -55,7 +55,7 @@ int main(void) {
 
   glfwSwapInterval(1);
 
-  const int sample_count = 4;
+  const int sample_count = 1;
 
   gfx_init(&(gfx_config){
     .env =
@@ -128,7 +128,7 @@ int main(void) {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
       },
-    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
   });
 
   gfx_pass pass = {
