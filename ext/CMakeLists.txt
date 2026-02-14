@@ -7,16 +7,17 @@ option(GLFW_INSTALL 		"" OFF)
 add_subdirectory(glfw-3.4)
 set_target_properties(glfw update_mappings PROPERTIES FOLDER "ext/glfw-3.4")
 
-# Glad (GLFW)
-# set(EXT_GLFW_DIR ${CMAKE_CURRENT_SOURCE_DIR}/glfw-3.4)
-# add_library(glad "${EXT_GLFW_DIR}/deps/glad/src/glad.c")
-# target_include_directories(glad PUBLIC 
-	# "${EXT_GLFW_DIR}/deps/glad/include"
-	# "${EXT_GLFW_DIR}/deps/glfw/deps"
-# )
-
 # Glad
 add_subdirectory(glad_opengl_46_core)
 
 # Vecmath
 add_subdirectory(vecmath)
+
+# Assimp
+set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ALL_EXPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
+set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(assimp_6.0.4)

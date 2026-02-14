@@ -14,6 +14,10 @@
 
 #include <vecmath.h>
 
+#include <assimp/cimport.h>     // Plain-C interface
+#include <assimp/scene.h>       // Output data structure
+#include <assimp/postprocess.h> // Post processing flags
+
 static void error_callback(int error, const char *description) {
   (void)error;
   fprintf(stderr, "Error: %s\n", description);
@@ -27,6 +31,40 @@ static void key_callback(
     glfwSetWindowShouldClose(window, GLFW_TRUE);
 }
 
+// "By default, all 3D data is provided in a right-handed coordinate system such
+// as OpenGL uses."
+// "The output face winding is counterclockwise."
+// -https://the-asset-importer-lib-documentation.readthedocs.io/en/latest/usage/use_the_lib.html
+bool assimp_import_obj(const char *obj_file_path) {
+  // Start the import on the given file with some example postprocessing
+  // Usually - if speed is not the most important aspect for you - you'll t
+  // probably to request more postprocessing than we do in this example.
+
+  // clang-format off
+  const struct aiScene* assimp_scene = aiImportFile(obj_file_path,
+    aiProcess_CalcTangentSpace       |
+    aiProcess_Triangulate            |
+    aiProcess_JoinIdenticalVertices  |
+    // aiProcess_MakeLeftHanded         |
+    // aiProcess_FlipWindingOrder       | 
+    aiProcess_SortByPType);
+  // clang-format on 
+
+  // If the import failed, report it
+  if(assimp_scene == NULL) {
+    // DoTheErrorLogging(aiGetErrorString());
+    return false;
+  }
+
+
+  // Now we can access the file's contents
+  // DoTheSceneProcessing(scene);
+
+  // We're done. Release all resources associated with this import
+  aiReleaseImport(assimp_scene);
+  return true;
+}
+
 int main(void) {
   glfwSetErrorCallback(error_callback);
 
@@ -37,7 +75,8 @@ int main(void) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  GLFWwindow *window = glfwCreateWindow(640, 480, "Hello Triangle", NULL, NULL);
+  GLFWwindow *window =
+    glfwCreateWindow(640, 480, "Basic 3D-Environment", NULL, NULL);
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);
