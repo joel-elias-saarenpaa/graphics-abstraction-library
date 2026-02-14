@@ -1,3 +1,11 @@
+# ██████  ██████   ██████       ██ ███████  ██████ ████████ 
+# ██   ██ ██   ██ ██    ██      ██ ██      ██         ██    
+# ██████  ██████  ██    ██      ██ █████   ██         ██    
+# ██      ██   ██ ██    ██ ██   ██ ██      ██         ██    
+# ██      ██   ██  ██████   █████  ███████  ██████    ██    
+
+# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
+                                                         
 cmake_minimum_required(VERSION 3.5...3.10)
 
 project(graphics_library C)
@@ -9,75 +17,106 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 find_package(OpenGL REQUIRED)
 
 # External libs
-# - glfw
-# - glad
 add_subdirectory(ext)
 
+                                         
+
+
+
+#  ██████  ███████ ██   ██     ██      ██ ██████  
+# ██       ██       ██ ██      ██      ██ ██   ██ 
+# ██   ███ █████     ███       ██      ██ ██████  
+# ██    ██ ██       ██ ██      ██      ██ ██   ██ 
+#  ██████  ██      ██   ██     ███████ ██ ██████  
+
+# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
+
 # Cross-platform Graphics Library
-set(GFX_LIB_NAME gfx)
-add_library(${GFX_LIB_NAME} INTERFACE 
+add_library(gfx INTERFACE 
 	${CMAKE_SOURCE_DIR}/include/gfx/gfx.h
 )
-target_include_directories(${GFX_LIB_NAME} INTERFACE 
+target_include_directories(gfx INTERFACE 
 	${CMAKE_SOURCE_DIR}/include/gfx
 )
-target_link_libraries(${GFX_LIB_NAME} INTERFACE
+target_link_libraries(gfx INTERFACE
 	OpenGL::GL
 	vecmath
 )
 
-# # Engine's Renderer Library
-# set(RENDERER_LIB_NAME engine_renderer_lib)
-# add_library(${RENDERER_LIB_NAME} INTERFACE 
-# 	${CMAKE_SOURCE_DIR}/include/engine/renderer/renderer.h
-# )
-# target_include_directories(${RENDERER_LIB_NAME} INTERFACE 
-# 	${CMAKE_SOURCE_DIR}/include/engine/renderer
-# )
-# target_link_libraries(${RENDERER_LIB_NAME} INTERFACE 
-#   ${GFX_LIB_NAME}
-# )
 
-# GLFW Example
-set(EXAMPLE_GLFW_APP_NAME example_glfw_app)
-add_executable(${EXAMPLE_GLFW_APP_NAME}
-    ${CMAKE_SOURCE_DIR}/src/examples/example_app_glfw.c
+
+
+
+
+
+# ███████ ██   ██  █████  ███    ███ ██████  ██      ███████ ███████ 
+# ██       ██ ██  ██   ██ ████  ████ ██   ██ ██      ██      ██      
+# █████     ███   ███████ ██ ████ ██ ██████  ██      █████   ███████ 
+# ██       ██ ██  ██   ██ ██  ██  ██ ██      ██      ██           ██ 
+# ███████ ██   ██ ██   ██ ██      ██ ██      ███████ ███████ ███████ 
+                                                                   
+# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
+
+set(GLFW_EXAMPLES_PATH ${CMAKE_SOURCE_DIR}/src/examples/glfw)
+set(GFX_EXAMPLES_PATH ${CMAKE_SOURCE_DIR}/src/examples/gfxlib)
+
+
+
+#  ▄████  ██     ██████ ██     ██                       
+# ██  ▄▄▄ ██     ██▄▄   ██ ▄█▄ ██                       
+#  ▀███▀  ██████ ██      ▀██▀██▀                        
+
+# Basic GLFW Window App
+add_executable(glfw_ex_basic_app
+    ${GLFW_EXAMPLES_PATH}/basic_app.c
 )
-target_link_libraries(${EXAMPLE_GLFW_APP_NAME}
+target_link_libraries(glfw_ex_basic_app
   PRIVATE glfw
   PRIVATE glad
 )
 
+
+
+#  ▄████  ██████ ██  ██   ██     ██ █████▄ 
+# ██  ▄▄▄ ██▄▄    ████    ██     ██ ██▄▄██ 
+#  ▀███▀  ██     ██  ██   ██████ ██ ██▄▄█▀ 
+
 # Hello Triangle Example
-set(EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME example_gfxlib_hellotriangle)
-add_executable(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
-    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_hellotriangle.c
+add_executable(gfx_ex_hello-triangle
+  ${GFX_EXAMPLES_PATH}/hello-triangle.c
 )
-target_link_libraries(${EXAMPLE_GFXLIB_HELLOTRIANGLE_NAME}
-  PRIVATE ${GFX_LIB_NAME}
+target_link_libraries(gfx_ex_hello-triangle
+  PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
 # Post Processing Example
-set(EXAMPLE_GFXLIB_POSTPROCESSING_NAME example_gfxlib_postprocessing)
-add_executable(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
-    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_postprocessing.c
+add_executable(gfx_ex_post-processing
+  ${GFX_EXAMPLES_PATH}/post-processing.c
 )
-target_link_libraries(${EXAMPLE_GFXLIB_POSTPROCESSING_NAME}
-  PRIVATE ${GFX_LIB_NAME}
+target_link_libraries(gfx_ex_post-processing
+  PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
 # Compute Particles Example
-set(EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME example_gfxlib_computeparticles)
-add_executable(${EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME}
-    ${CMAKE_SOURCE_DIR}/src/examples/example_gfxlib_computeparticles.c
+add_executable(gfx_ex_compute-particles
+  ${GFX_EXAMPLES_PATH}/compute-particles.c
 )
-target_link_libraries(${EXAMPLE_GFXLIB_COMPUTEPARTICLES_NAME}
-  PRIVATE ${GFX_LIB_NAME}
+target_link_libraries(gfx_ex_compute-particles
+  PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
+# Basic 3D-environment Example
+add_executable(gfx_ex_basic-3d-environment
+  ${GFX_EXAMPLES_PATH}/basic-3d-environment.c
+)
+target_link_libraries(gfx_ex_basic-3d-environment
+  PRIVATE gfx
+  PRIVATE glfw
+  PRIVATE glad
+)
