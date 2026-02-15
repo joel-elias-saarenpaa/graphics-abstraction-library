@@ -19,9 +19,50 @@ find_package(OpenGL REQUIRED)
 # External libs
 add_subdirectory(ext)
 
+
+
+
+
+#  █████  ███████ ███████ ███████ ████████ ███████ 
+# ██   ██ ██      ██      ██         ██    ██      
+# ███████ ███████ ███████ █████      ██    ███████ 
+# ██   ██      ██      ██ ██         ██         ██ 
+# ██   ██ ███████ ███████ ███████    ██    ███████ 
+                                                 
+# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
+
                                          
+set(ASSET_SOURCE_DIR  "${CMAKE_SOURCE_DIR}/assets")
+set(ASSET_BUILD_DIR   "${CMAKE_BINARY_DIR}/assets")
+set(ASSET_COPY_STAMP  "${CMAKE_BINARY_DIR}/assets_copy.stamp")
 
+if (WIN32)
 
+    # /E   - copy subdirectories (including empty)
+    # /XO  - exclude older files (only copy changed/new)
+    # /FFT - safer timestamp comparison on Windows
+    # /R:0 - no retries
+    # /W:0 - no wait
+    add_custom_command(
+        OUTPUT ${ASSET_COPY_STAMP}
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ASSET_BUILD_DIR}"
+        COMMAND robocopy "${ASSET_SOURCE_DIR}" "${ASSET_BUILD_DIR}" /E /XO /FFT /R:0 /W:0
+                || IF %ERRORLEVEL% LSS 8 (EXIT /B 0) ELSE (EXIT /B %ERRORLEVEL%)
+        COMMAND ${CMAKE_COMMAND} -E touch "${ASSET_COPY_STAMP}"
+        COMMENT "Syncing assets -> build directory (Windows)"
+        VERBATIM
+    )
+
+    add_custom_target(copy_assets ALL
+        DEPENDS ${ASSET_COPY_STAMP}
+    )
+
+else()
+
+    # No-op target on non-Windows platforms
+    add_custom_target(copy_assets ALL)
+
+endif()
 
 #  ██████  ███████ ██   ██     ██      ██ ██████  
 # ██       ██       ██ ██      ██      ██ ██   ██ 
@@ -122,3 +163,4 @@ target_link_libraries(gfx_ex_basic-3d-environment
   PRIVATE assimp 
   PRIVATE stb_image 
 )
+add_dependencies(gfx_ex_basic-3d-environment copy_assets)
