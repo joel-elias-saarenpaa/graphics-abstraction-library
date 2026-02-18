@@ -61,6 +61,10 @@ typedef struct {
 } model_vertex_uniforms;
 
 typedef struct {
+  mat44_t mvp;
+} skybox_vertex_uniforms;
+
+typedef struct {
   size_t index_offset;
   size_t num_indices;
 } mesh_range_t;
@@ -469,6 +473,56 @@ model_t *assimp_import_model(const char *model_file_path) {
   return m;
 }
 
+#define NUM_CUBE_FACES 6
+unsigned char *load_skybox_cubemap(
+  const char *skybox_paths[6], int *out_width, int *out_height, size_t *size) {
+  int face_width = 0, face_height = 0, channels;
+  size_t face_size  = 0;
+  size_t total_size = 0;
+  unsigned char *faces[NUM_CUBE_FACES];
+
+  // Load all faces first
+  for (int i = 0; i < NUM_CUBE_FACES; i++) {
+    faces[i] =
+      stbi_load(skybox_paths[i], &face_width, &face_height, &channels, 4);
+    if (!faces[i]) {
+      fprintf(stderr, "Failed to load skybox face: %s\n", skybox_paths[i]);
+      for (int j = 0; j < i; j++)
+        stbi_image_free(faces[j]);
+      return NULL;
+    }
+  }
+
+  face_size  = (size_t)face_width * face_height * 4; // RGBA8
+  total_size = face_size * NUM_CUBE_FACES;
+
+  unsigned char *cubemap_data = (unsigned char *)malloc(total_size);
+  if (!cubemap_data) {
+    fprintf(stderr, "Failed to allocate cubemap buffer\n");
+    for (int i = 0; i < NUM_CUBE_FACES; i++)
+      stbi_image_free(faces[i]);
+    return NULL;
+  }
+
+  // Copy faces into contiguous buffer, flipping top (+Y) and bottom (-Y)
+  for (int i = 0; i < NUM_CUBE_FACES; i++) {
+    unsigned char *src = faces[i];
+
+    memcpy(cubemap_data + i * face_size, src, face_size);
+
+    stbi_image_free(src);
+  }
+
+  if (out_width)
+    *out_width = face_width;
+  if (out_height)
+    *out_height = face_height;
+
+  *size = total_size;
+
+  return cubemap_data;
+}
+
 double get_time_seconds() {
   struct timespec ts;
   timespec_get(&ts, TIME_UTC);
@@ -519,7 +573,7 @@ int main(void) {
       },
   });
 
-  const int num_example_scene_models = 2;
+  const int num_example_scene_models = 1;
   model_t *example_scene_models[]    = {
     assimp_import_model("assets/sponza/sponza.gltf"),
     assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx"),
@@ -527,7 +581,7 @@ int main(void) {
     // assimp_import_model("assets/suzanne/suzanne.fbx"),
   };
 
-  gfx_sampler sampler = gfx_make_sampler(&(gfx_sampler_desc){
+  gfx_sampler pbr_sampler = gfx_make_sampler(&(gfx_sampler_desc){
     .min_filter    = GFX_FILTER_LINEAR,
     .mag_filter    = GFX_FILTER_LINEAR,
     .mipmap_filter = GFX_FILTER_LINEAR,
@@ -619,7 +673,6 @@ int main(void) {
   }
 
   const int model_vertex_uniform_block_slot = 0;
-  //
   gfx_shader pbr_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
@@ -809,6 +862,162 @@ int main(void) {
     .cull = GFX_CULL_BACK,
   });
 
+  // clang-format off
+  const float skybox_vertices[] = {
+    -1.0f, -1.0f, -1.0f,
+     1.0f, -1.0f, -1.0f,
+     1.0f,  1.0f, -1.0f,
+    -1.0f,  1.0f, -1.0f,
+
+    -1.0f, -1.0f,  1.0f,
+     1.0f, -1.0f,  1.0f,
+     1.0f,  1.0f,  1.0f,
+    -1.0f,  1.0f,  1.0f,
+
+    -1.0f, -1.0f, -1.0f,
+    -1.0f,  1.0f, -1.0f,
+    -1.0f,  1.0f,  1.0f,
+    -1.0f, -1.0f,  1.0f,
+
+     1.0f, -1.0f, -1.0f,
+     1.0f,  1.0f, -1.0f,
+     1.0f,  1.0f,  1.0f,
+     1.0f, -1.0f,  1.0f,
+
+    -1.0f, -1.0f, -1.0f,
+    -1.0f, -1.0f,  1.0f,
+     1.0f, -1.0f,  1.0f,
+     1.0f, -1.0f, -1.0f,
+
+    -1.0f,  1.0f, -1.0f,
+    -1.0f,  1.0f,  1.0f,
+     1.0f,  1.0f,  1.0f,
+     1.0f,  1.0f, -1.0f,
+  };
+  // clang-format on
+
+  gfx_buffer skybox_vbuf = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = skybox_vertices,
+    .size  = sizeof(skybox_vertices),
+    .type  = GFX_TYPE_VERTEX,
+    .usage = GFX_USAGE_STATIC,
+  });
+
+  // clang-format off
+ const uint16_t skybox_indices[] = {
+    0, 1, 2,  0, 2, 3,
+    6, 5, 4,  7, 6, 4,
+    8, 9, 10,  8, 10, 11,
+    14, 13, 12,  15, 14, 12,
+    16, 17, 18,  16, 18, 19,
+    22, 21, 20,  23, 22, 20
+  };
+  // clang-format on
+  gfx_buffer skybox_ibuf = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = skybox_indices,
+    .size  = sizeof(skybox_indices),
+    .type  = GFX_TYPE_VERTEX,
+    .usage = GFX_USAGE_STATIC,
+  });
+
+  const int skybox_vertex_uniform_block_slot = 0;
+  gfx_shader skybox_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = "#version 460 core\n"
+            "layout (location = 0) in vec3 v_pos;\n"
+            "uniform mat4 mvp;\n"
+            "out vec3 tex_coords;\n"
+            "void main()\n"
+            "{\n"
+            "   tex_coords = normalize(v_pos);\n"
+            "   gl_Position = mvp * vec4(v_pos, 1.0);\n"
+            "}\0",
+    .frag = "#version 460 core\n"
+            "uniform samplerCube skybox;\n"
+            "in vec3 tex_coords;\n"
+            "out vec4 FragColor;\n"
+            "void main()\n"
+            "{\n"
+            "   FragColor = texture(skybox, tex_coords);\n"
+            "}\n\0",
+    .attributes =
+      {
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+      },
+    .uniform_blocks[skybox_vertex_uniform_block_slot] =
+      {
+        .stage = GFX_SHADERSTAGE_VERTEX,
+        .size  = sizeof(skybox_vertex_uniforms),
+        .glsl_uniforms =
+          {
+            [0] = {.glsl_name = "mvp", .format = GFX_UNIFORM_FORMAT_MAT4},
+          },
+      },
+    .texture_samplers =
+      {
+        [0] =
+          {
+            .glsl_name    = "skybox",
+            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .view_slot    = 0,
+            .sampler_slot = 0,
+          },
+      },
+
+  });
+
+  const char *skybox_paths[NUM_CUBE_FACES] = {
+    "assets/skyboxes/nissibeach2/nb2_posx.jpg",
+    "assets/skyboxes/nissibeach2/nb2_negx.jpg",
+    "assets/skyboxes/nissibeach2/nb2_posy.jpg",
+    "assets/skyboxes/nissibeach2/nb2_negy.jpg",
+    "assets/skyboxes/nissibeach2/nb2_posz.jpg",
+    "assets/skyboxes/nissibeach2/nb2_negz.jpg",
+  };
+
+  int skybox_w, skybox_h;
+  size_t skybox_pixels_size        = 0;
+  unsigned char *skybox_pixels_ptr = load_skybox_cubemap(
+    skybox_paths, &skybox_w, &skybox_h, &skybox_pixels_size);
+  assert(skybox_pixels_size > 0);
+  gfx_image skybox_image = gfx_make_image(&(gfx_image_desc){
+    .data         = skybox_pixels_ptr,
+    .size         = skybox_pixels_size,
+    .width        = skybox_w,
+    .height       = skybox_h,
+    .image_type   = GFX_IMAGETYPE_CUBE,
+    .pixel_format = GFX_PIXELFORMAT_RGBA8,
+    .sample_count = sample_count,
+  });
+  free(skybox_pixels_ptr);
+
+  gfx_view skybox_view = gfx_make_texture_view(&(gfx_image_view_desc){
+    .image = skybox_image,
+  });
+
+  gfx_sampler skybox_sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_LINEAR,
+    .mag_filter    = GFX_FILTER_LINEAR,
+    .mipmap_filter = GFX_FILTER_LINEAR,
+    .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
+    .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
+    .wrap_w        = GFX_WRAP_CLAMP_TO_EDGE,
+  });
+
+  gfx_pipeline skybox_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .shader = skybox_shader,
+    .attributes =
+      {
+        [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+      },
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .index     = GFX_INDEX_FORMAT_UINT16,
+    .depth =
+      {
+        .is_write = false,
+      },
+    .cull = GFX_CULL_NONE,
+  });
+
   double t0               = get_time_seconds();
   float angle             = 0;
   int tabPressedLastFrame = GLFW_RELEASE;
@@ -942,6 +1151,29 @@ int main(void) {
     };
     gfx_begin_pass(&geomerty_pass);
 
+    // Draw skybox
+    gfx_use_pipeline(&skybox_pipeline);
+
+    mat44_t cam_view_no_translation = cam_view;
+    cam_view_no_translation.w.x     = 0;
+    cam_view_no_translation.w.y     = 0;
+    cam_view_no_translation.w.z     = 0;
+
+    skybox_vertex_uniforms skybox_vertex_uniforms = {
+      .mvp = mat44_mul_mat44(cam_view_no_translation, cam_proj),
+    };
+    gfx_use_uniforms(skybox_vertex_uniform_block_slot, &skybox_vertex_uniforms,
+      sizeof(skybox_vertex_uniforms));
+
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = skybox_vbuf,
+      .index_buffer  = skybox_ibuf,
+      .views[0]      = skybox_view,
+      .samplers[0]   = skybox_sampler,
+    });
+    gfx_draw(0, 36, 1);
+
+    // Draw scene models
     for (int i = 0; i < num_example_scene_models; i++) {
       const model_t *model   = example_scene_models[i];
       gfx_model_t *gfx_model = &example_scene_gfx_models[i];
@@ -983,7 +1215,7 @@ int main(void) {
           if (gfx_mat->normal_idx != INVALID_TEXTURE_ID)
             bindings.views[1] = gfx_model->gfx_views[gfx_mat->normal_idx];
 
-          bindings.samplers[0] = sampler;
+          bindings.samplers[0] = pbr_sampler;
         }
         gfx_use_bindings(&bindings);
 

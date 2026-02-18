@@ -803,6 +803,8 @@ typedef struct _gfx_gl_image_t {
   gfx_pixel_format pixel_format;
   int sample_count;
 
+  int num_slices;
+
   GLenum gl_target;
   GLuint gl_texture;
 } _gfx_gl_image_t;
@@ -1122,6 +1124,60 @@ static GLenum _gfx_gl_compare_func(gfx_compare_func compare) {
   }
 }
 
+static size_t _gfx_bytes_per_pixel(gfx_pixel_format fmt) {
+  switch (fmt) {
+  case GFX_PIXELFORMAT_R8:
+    return 1;
+  case GFX_PIXELFORMAT_RG8:
+    return 2;
+  case GFX_PIXELFORMAT_RGBA8:
+    return 4;
+  case GFX_PIXELFORMAT_BGRA8:
+    return 4;
+  case GFX_PIXELFORMAT_R16F:
+    return 2;
+  case GFX_PIXELFORMAT_RG16F:
+    return 4;
+  case GFX_PIXELFORMAT_RGBA16F:
+    return 8;
+  case GFX_PIXELFORMAT_R32F:
+    return 4;
+  case GFX_PIXELFORMAT_RG32F:
+    return 8;
+  case GFX_PIXELFORMAT_RGBA32F:
+    return 16;
+  case GFX_PIXELFORMAT_DEPTH:
+    return 4; // typically 32-bit float depth
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+    return 4; // 24+8 bits
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return 4;
+  case GFX_PIXELFORMAT_INVALID:
+  case GFX_PIXELFORMAT_NONE:
+  default:
+    return 0;
+  }
+}
+
+static GLenum _gfx_gl_cubeface_target(int face_index) {
+  switch (face_index) {
+  case 0:
+    return GL_TEXTURE_CUBE_MAP_POSITIVE_X;
+  case 1:
+    return GL_TEXTURE_CUBE_MAP_NEGATIVE_X;
+  case 2:
+    return GL_TEXTURE_CUBE_MAP_POSITIVE_Y;
+  case 3:
+    return GL_TEXTURE_CUBE_MAP_NEGATIVE_Y;
+  case 4:
+    return GL_TEXTURE_CUBE_MAP_POSITIVE_Z;
+  case 5:
+    return GL_TEXTURE_CUBE_MAP_NEGATIVE_Z;
+  default:
+    return 0;
+  }
+}
+
   #endif // GFX_OPENGL_CORE
 
 // GFX Buffers
@@ -1173,6 +1229,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
   #if defined(GFX_OPENGL_CORE)
     _gfx_image_t *img = (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, id);
+    *img              = (_gfx_image_t){0};
 
     const bool is_msaa = desc->sample_count > 1;
 
@@ -1194,7 +1251,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
     // TODO: Handle mips
     const int num_mips   = 1;
-    const int num_slices = 1;
+    const int num_slices = desc->image_type == GFX_IMAGETYPE_CUBE ? 6 : 1;
 
     const GLsizei mip_width  = desc->width;
     const GLsizei mip_height = desc->height;
@@ -1211,10 +1268,11 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     } else {
       switch (desc->image_type) {
       case GFX_IMAGETYPE_2D:
-      case GFX_IMAGETYPE_CUBE: // Cube maps are treated as 6 layers of a 2D
-                               // texture in OpenGL, "glTexStorage2D" allocates
-                               // all 6 automatically if target is
-                               // GL_TEXTURE_CUBE_MAP
+      case GFX_IMAGETYPE_CUBE:
+        // Cube maps are treated as 6 layers of a 2D
+        // texture in OpenGL, "glTexStorage2D" allocates
+        // all 6 automatically if target is
+        // GL_TEXTURE_CUBE_MAP
         glTexStorage2D(target, num_mips, internalformat, mip_width, mip_height);
         _GFX_CHECK_GL_ERROR();
         break;
@@ -1250,19 +1308,28 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
         // TODO
       } else {
         switch (desc->image_type) {
-        case GFX_IMAGETYPE_2D:
+        case GFX_IMAGETYPE_2D: {
           glTexSubImage2D(target, level, xoffset, yoffset, mip_width,
             mip_height, format, type, data);
           _GFX_CHECK_GL_ERROR();
           break;
-        case GFX_IMAGETYPE_CUBE:
-          // TODO
+        }
+        case GFX_IMAGETYPE_CUBE: {
+          const size_t face_size = (size_t)mip_width * mip_height *
+                                   _gfx_bytes_per_pixel(desc->pixel_format);
+          for (int i = 0; i < 6; i++) {
+            const GLenum gl_cubeface_target = _gfx_gl_cubeface_target(i);
+            const void *face_data = (const uint8_t *)data + i * face_size;
+            glTexSubImage2D(gl_cubeface_target, level, xoffset, yoffset,
+              mip_width, mip_height, format, type, face_data);
+            _GFX_CHECK_GL_ERROR();
+          }
           break;
+        }
         case GFX_IMAGETYPE_3D:
         case GFX_IMAGETYPE_ARRAY:
           glTexSubImage3D(target, level, xoffset, yoffset, zoffset, mip_width,
             mip_height, mip_depth, format, type, data);
-
           _GFX_CHECK_GL_ERROR();
           break;
         }
@@ -1277,6 +1344,8 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     img->image_type   = desc->image_type;
     img->width        = desc->width;
     img->height       = desc->height;
+
+    img->num_slices = num_slices;
 
     img->gl_target  = target;
     img->gl_texture = gl_tex;
@@ -1326,7 +1395,7 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
     // Specifies the index of the first layer to include in the view.
     GLuint minlayer = 0;
     // Specifies the number of layers to include in the view.
-    GLuint numlayers = 1;
+    GLuint numlayers = img->num_slices;
 
     glTextureView(gl_tex_view, target, origtexture, internalformat, minlevel,
       numlevels, minlayer, numlayers);
