@@ -99,7 +99,7 @@ int main(void) {
   // clang-format on
 
   gfx_image grid_image = gfx_make_image(&(gfx_image_desc){
-    .data         = pixels,
+    .data         = &pixels,
     .size         = sizeof(pixels),
     .width        = 4,
     .height       = 4,
@@ -140,10 +140,6 @@ int main(void) {
     .usage = GFX_USAGE_STATIC,
   });
 
-  gfx_bindings quad_bindings = {
-    .vertex_buffer = quad_vertex_buffer,
-  };
-
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
@@ -158,13 +154,13 @@ int main(void) {
             "   color       = v_col0;\n"
             "}\0",
     .frag = "#version 460 core\n"
-            "uniform sampler2D tex;\n"
+            "uniform sampler2D grid_tex;\n"
             "in  vec2 uv;\n"
             "in  vec4 color;\n"
             "out vec4 frag_color;\n"
             "void main()\n"
             "{\n"
-            "  frag_color = texture(tex, uv) * color;\n"
+            "  frag_color = texture(grid_tex, uv) * color;\n"
             "}\n\0",
     .attributes =
       {
@@ -176,10 +172,10 @@ int main(void) {
       {
         [0] =
           {
-            .glsl_name    = "tex",
+            .glsl_name    = "grid_tex",
             .stage        = GFX_SHADERSTAGE_FRAGMENT,
-            .texture_view = grid_texture_view,
-            .sampler      = grid_texture_sampler,
+            .view_slot    = 0,
+            .sampler_slot = 0,
           },
       },
   });
@@ -192,21 +188,8 @@ int main(void) {
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
-    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
   });
-
-  gfx_pass geometry_pass = {
-    .width        = window_w,
-    .height       = window_h,
-    .color_format = GFX_PIXELFORMAT_RGBA8,
-    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    .sample_count = sample_count,
-    .attachments =
-      {
-        .colors[0] = color_texture_view,
-      },
-    .swapchain = swapchain,
-  };
 
   // clang-format off
   const float fullscreen_vertices[] = {
@@ -227,12 +210,8 @@ int main(void) {
     .usage = GFX_USAGE_STATIC,
   });
 
-  gfx_bindings fullscreen_bindings = {
-    .vertex_buffer = fullscreen_vertex_buffer,
-  };
-
   gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert = "#version 330 core\n"
+    .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec2 v_texcoord0;\n"
             "out vec2 uv;"
@@ -241,7 +220,7 @@ int main(void) {
             "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
             "   uv          = v_texcoord0;\n"
             "}\0",
-    .frag = "#version 330 core\n"
+    .frag = "#version 460 core\n"
             "uniform sampler2D color_tex;\n"
             "in  vec2 uv;\n"
             "out vec4 frag_color;\n"
@@ -286,8 +265,8 @@ int main(void) {
           {
             .glsl_name    = "color_tex",
             .stage        = GFX_SHADERSTAGE_FRAGMENT,
-            .texture_view = color_texture_view,
-            .sampler      = color_texture_sampler,
+            .view_slot    = 0,
+            .sampler_slot = 0,
           },
       },
   });
@@ -300,28 +279,47 @@ int main(void) {
           [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
           [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
         },
-      .primitive_format = GFX_PRIMITIVE_TRIANGLES,
+      .primitive = GFX_PRIMITIVE_TRIANGLES,
     });
 
-  gfx_pass post_processing_pass = {
-    .width        = window_w,
-    .height       = window_h,
-    .color_format = GFX_PIXELFORMAT_RGBA8,
-    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    .sample_count = sample_count,
-    .swapchain    = swapchain,
-  };
-
   while (!glfwWindowShouldClose(window)) {
+    int w, h;
+    glfwGetFramebufferSize(window, &w, &h);
+
+    gfx_pass geometry_pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .sample_count = sample_count,
+      .attachments  = {.colors[0] = color_texture_view},
+      .swapchain    = swapchain,
+    };
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
-    gfx_use_bindings(&quad_bindings);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = quad_vertex_buffer,
+      .views[0]      = grid_texture_view,
+      .samplers[0]   = grid_texture_sampler,
+    });
     gfx_draw(0, 6, 1); // textured quad geometry
     gfx_end_pass(&geometry_pass);
 
+    gfx_pass post_processing_pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .sample_count = sample_count,
+      .swapchain    = swapchain,
+    };
     gfx_begin_pass(&post_processing_pass);
     gfx_use_pipeline(&post_processing_pipeline);
-    gfx_use_bindings(&fullscreen_bindings);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = fullscreen_vertex_buffer,
+      .views[0]      = color_texture_view,
+      .samplers[0]   = color_texture_sampler,
+    });
     gfx_draw(0, 6, 1); // fullscreen quad with CRT effect
     gfx_end_pass(&post_processing_pass);
 

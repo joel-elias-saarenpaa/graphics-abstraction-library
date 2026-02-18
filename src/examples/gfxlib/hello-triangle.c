@@ -55,7 +55,7 @@ int main(void) {
 
   glfwSwapInterval(1);
 
-  const int sample_count = 1;
+  const int sample_count = 4;
 
   gfx_init(&(gfx_config){
     .env =
@@ -117,10 +117,6 @@ int main(void) {
       },
   });
 
-  gfx_bindings bindings = {
-    .vertex_buffer = vbuf,
-  };
-
   gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
     .shader = shader,
     .attributes =
@@ -128,24 +124,26 @@ int main(void) {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
       },
-    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
   });
 
-  gfx_pass pass = {
-    .width        = 0,
-    .height       = 0,
-    .color_format = GFX_PIXELFORMAT_RGBA8,
-    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    .sample_count = sample_count,
-    .swapchain    = {.opengl = {.framebuffer = 0}},
-  };
-
   while (!glfwWindowShouldClose(window)) {
-    glfwGetFramebufferSize(window, &pass.width, &pass.height);
+    int w, h;
+    glfwGetFramebufferSize(window, &w, &h);
 
+    gfx_pass pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .sample_count = sample_count,
+      .swapchain    = {.opengl = {.framebuffer = 0}},
+    };
     gfx_begin_pass(&pass);
     gfx_use_pipeline(&pipeline);
-    gfx_use_bindings(&bindings);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = vbuf,
+    });
     gfx_draw(0, 3, 1);
     gfx_end_pass(&pass);
 

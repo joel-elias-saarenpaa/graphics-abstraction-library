@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
@@ -20,6 +21,11 @@
 #include <assimp/postprocess.h> // Post processing flags
 #include <assimp/mesh.h>
 #include <assimp/vector3.h>
+#include <assimp/material.h>
+
+bool is_str_equal(const char *a, const char *b) {
+  return strcmp(a, b) == 0;
+}
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -37,17 +43,15 @@ static void key_callback(
     glfwSetWindowShouldClose(window, GLFW_TRUE);
 }
 
-// typedef struct {
-//   vec3_t pos;
-//   vec3_t texcoords[AI_MAX_NUMBER_OF_TEXTURECOORDS];
-//   vec4_t colors[AI_MAX_NUMBER_OF_COLOR_SETS];
-// } vertex_t;
-
 typedef struct {
   vec3_t pos;
   vec3_t normal;
+  vec3_t tangent;
+  vec3_t bitangent;
   vec2_t texcoords0;
   vec4_t colors0;
+  //   vec3_t texcoords[AI_MAX_NUMBER_OF_TEXTURECOORDS];
+  //   vec4_t colors[AI_MAX_NUMBER_OF_COLOR_SETS];
 } vertex_t;
 
 typedef struct {
@@ -62,36 +66,92 @@ typedef struct {
 } mesh_range_t;
 
 typedef struct {
+  unsigned char *pixels;
+  unsigned int width;
+  unsigned int height;
+} texture_t;
+
+#define INVALID_TEXTURE_ID -1
+typedef struct {
+  // index to the local texture_pixels buffer in model_t
+  int diffuse_idx;
+  int normals_idx;
+} material_t;
+
+typedef struct {
+  size_t index_offset;
+  size_t num_indices;
+  unsigned int material_idx;
+} mesh_t;
+
+typedef struct {
   vertex_t *vertices;
   unsigned int num_vertices;
-
   unsigned int *indices;
   unsigned int num_indices;
 
-  mesh_range_t *mesh_ranges;
-  unsigned int num_mesh_ranges;
+  texture_t *textures; // TODO: move textures somewhere better
+  unsigned int num_textures;
+  material_t *materials;
+  unsigned int num_materials;
+
+  mesh_t *meshes;
+  unsigned int num_meshes;
 } model_t;
 
 typedef struct {
-  model_t **models;
-} example_scene_t;
+  int diffuse_idx;
+  int normal_idx;
+} gfx_material_t;
+
+#define INVALID_MATERIAL_ID -1 // default material
+typedef struct {
+  size_t index_offset;
+  size_t num_indices;
+  int gfx_material_idx;
+} gfx_mesh_t;
 
 typedef struct {
+  mat44_t transform;
   gfx_buffer vbuf;
   gfx_buffer ibuf;
-  unsigned int model_idx;
-  mat44_t transform;
-} model_view_t;
+
+  gfx_image *gfx_images;
+  unsigned int num_images;
+  gfx_view *gfx_views;
+  unsigned int num_views;
+
+  gfx_material_t *gfx_materials;
+  unsigned int num_gfx_materials;
+
+  gfx_mesh_t *gfx_meshes;
+  unsigned int num_gfx_meshes;
+} gfx_model_t;
 
 typedef struct {
   size_t vertices;
   size_t indices;
-  size_t mesh_ranges;
+  size_t textures;
+  size_t meshes;
 } model_alloc_size_t;
+
+static void add_texture_size_if_present(const struct aiMaterial *ai_mat,
+  enum aiTextureType type, model_alloc_size_t *alloc_size) {
+  struct aiString tex_file_name_with_ext;
+  unsigned int texture_idx = 0;
+
+  if (AI_SUCCESS == aiGetMaterialTexture(ai_mat, type, texture_idx,
+                      &tex_file_name_with_ext, NULL, NULL, NULL, NULL, NULL,
+                      NULL)) {
+    alloc_size->textures += sizeof(texture_t);
+  }
+}
 
 static model_alloc_size_t get_buffer_sizes_for_model(
   const struct aiNode *node, const struct aiScene *scene) {
   model_alloc_size_t alloc_size = {0};
+
+  alloc_size.meshes += sizeof(mesh_t) * node->mNumMeshes;
 
   for (unsigned int i = 0; i < node->mNumMeshes; i++) {
     const unsigned int ai_mesh_idx = node->mMeshes[i];
@@ -102,16 +162,20 @@ static model_alloc_size_t get_buffer_sizes_for_model(
       alloc_size.indices +=
         sizeof(unsigned int) * ai_mesh->mFaces[j].mNumIndices;
     }
-  }
 
-  alloc_size.mesh_ranges += sizeof(mesh_range_t) * node->mNumMeshes;
+    const struct aiMaterial *ai_mat =
+      scene->mMaterials[ai_mesh->mMaterialIndex];
+    add_texture_size_if_present(ai_mat, aiTextureType_DIFFUSE, &alloc_size);
+    add_texture_size_if_present(ai_mat, aiTextureType_NORMALS, &alloc_size);
+  }
 
   for (unsigned int i = 0; i < node->mNumChildren; i++) {
     const model_alloc_size_t child_alloc_size =
       get_buffer_sizes_for_model(node->mChildren[i], scene);
     alloc_size.vertices += child_alloc_size.vertices;
     alloc_size.indices += child_alloc_size.indices;
-    alloc_size.mesh_ranges += child_alloc_size.mesh_ranges;
+    alloc_size.textures += child_alloc_size.textures;
+    alloc_size.meshes += child_alloc_size.meshes;
   }
 
   return alloc_size;
@@ -123,12 +187,18 @@ static model_t *alloc_model(const struct aiScene *scene) {
 
   model_t *m = (model_t *)malloc(sizeof(model_t));
 
-  m->vertices        = malloc(total_alloc_size.vertices);
-  m->num_vertices    = 0;
-  m->indices         = malloc(total_alloc_size.indices);
-  m->num_indices     = 0;
-  m->mesh_ranges     = malloc(total_alloc_size.mesh_ranges);
-  m->num_mesh_ranges = 0;
+  m->vertices     = malloc(total_alloc_size.vertices);
+  m->num_vertices = 0;
+  m->indices      = malloc(total_alloc_size.indices);
+  m->num_indices  = 0;
+
+  m->textures      = malloc(total_alloc_size.textures);
+  m->num_textures  = 0;
+  m->materials     = malloc(sizeof(material_t) * scene->mNumMaterials);
+  m->num_materials = scene->mNumMaterials;
+
+  m->meshes     = malloc(total_alloc_size.meshes);
+  m->num_meshes = 0;
 
   return m;
 }
@@ -152,6 +222,103 @@ static mat44_t ai_to_mat44(const struct aiMatrix4x4 *m) {
   out.w.z = m->c4;
   out.w.w = m->d4;
   return out;
+}
+
+void get_directory_path(
+  const char *file_path, char *directory, size_t max_len) {
+  strncpy(directory, file_path, max_len);
+  directory[max_len - 1] = '\0'; // Ensure null termination
+
+  // Find the last slash (works for '/' and '\\')
+  char *last_slash     = strrchr(directory, '/');
+  char *last_backslash = strrchr(directory, '\\');
+  if (last_backslash > last_slash) {
+    last_slash = last_backslash;
+  }
+
+  if (last_slash) {
+    *last_slash = '\0'; // Cut off the filename
+  } else {
+    // No slash found: assume current directory
+    directory[0] = '.';
+    directory[1] = '\0';
+  }
+}
+
+void get_texture_path(const char *directory_path, const char *file_name,
+  char *out_path, size_t max_len) {
+  // Start with the directory
+  snprintf(out_path, max_len, "%s", directory_path);
+
+  // Add a slash if it’s missing
+  size_t dir_len = strlen(out_path);
+  if (dir_len > 0 && out_path[dir_len - 1] != '/' &&
+      out_path[dir_len - 1] != '\\') {
+    strncat(out_path, "/", max_len - strlen(out_path) - 1);
+  }
+
+  // Append the file name
+  strncat(out_path, file_name, max_len - strlen(out_path) - 1);
+}
+
+int process_texture(model_t *model, const struct aiMaterial *ai_mat,
+  const char *directory_path, const enum aiTextureType type) {
+
+  // Using only the first texture from assimp, for now
+  const unsigned int idx = 0;
+
+  struct aiString tex_file_name_with_ext;
+  if (AI_SUCCESS == aiGetMaterialTexture(ai_mat, type, idx,
+                      &tex_file_name_with_ext, NULL, NULL, NULL, NULL, NULL,
+                      NULL)) {
+
+    char tex_path[512];
+    get_texture_path(
+      directory_path, tex_file_name_with_ext.data, tex_path, sizeof(tex_path));
+
+    // stbi_set_flip_vertically_on_load(1); // only for opengl!
+    int width, height, channels;
+    unsigned char *pixels = stbi_load(tex_path, &width, &height, &channels, 4);
+
+    if (!pixels) {
+      return INVALID_TEXTURE_ID;
+    }
+
+    unsigned int tex_idx = model->num_textures;
+    texture_t *texture   = &model->textures[tex_idx];
+    size_t size          = width * height * 4;
+    texture->pixels      = (unsigned char *)malloc(size);
+    texture->width       = width;
+    texture->height      = height;
+
+    if (texture->pixels) {
+      memcpy(texture->pixels, pixels, size);
+      model->num_textures++;
+      stbi_image_free(pixels);
+      return tex_idx;
+    } else {
+      printf("Failed to alloc space for texture->pixels:\n");
+      stbi_image_free(pixels);
+      return INVALID_TEXTURE_ID;
+    }
+
+  } else {
+    // material->diffuse_idx = INVALID_TEXTURE_ID;
+    return INVALID_TEXTURE_ID;
+  }
+}
+
+void assimp_process_materials(
+  model_t *model, const char *directory_path, const struct aiScene *scene) {
+  for (unsigned int i = 0; i < scene->mNumMaterials; i++) {
+    const struct aiMaterial *ai_mat = scene->mMaterials[i];
+    material_t *material            = &model->materials[i];
+
+    material->diffuse_idx =
+      process_texture(model, ai_mat, directory_path, aiTextureType_DIFFUSE);
+    material->normals_idx =
+      process_texture(model, ai_mat, directory_path, aiTextureType_NORMALS);
+  }
 }
 
 void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
@@ -186,6 +353,28 @@ void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
         v->normal = (vec3_t){1, 0, 0};
       }
 
+      if (ai_mesh->mTangents) {
+        const struct aiVector3D *t = &ai_mesh->mTangents[v_i];
+        // w = 0 for rotation
+        vec4_t ttangent =
+          mat44_mul_vec4(node_transform, (vec4_t){t->x, t->y, t->z, 0});
+        v->tangent =
+          vec3_normalize((vec3_t){ttangent.x, ttangent.y, ttangent.z});
+      } else {
+        v->tangent = (vec3_t){1, 0, 0};
+      }
+
+      if (ai_mesh->mBitangents) {
+        const struct aiVector3D *bt = &ai_mesh->mBitangents[v_i];
+        // w = 0 for rotation
+        vec4_t tbitangent =
+          mat44_mul_vec4(node_transform, (vec4_t){bt->x, bt->y, bt->z, 0});
+        v->bitangent =
+          vec3_normalize((vec3_t){tbitangent.x, tbitangent.y, tbitangent.z});
+      } else {
+        v->bitangent = vec3_normalize(vec3_cross(v->normal, v->tangent));
+      }
+
       // texcoords0
       if (ai_mesh->mTextureCoords[0]) {
         const struct aiVector3D *ai_texcoord0 =
@@ -215,9 +404,21 @@ void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
           face->mIndices[j] + mesh_vertex_offset;
       }
     }
-    mesh_range_t *mesh_range = &model->mesh_ranges[model->num_mesh_ranges++];
-    mesh_range->index_offset = mesh_idx_offset;
-    mesh_range->num_indices  = model->num_indices - mesh_idx_offset;
+    mesh_t *mesh       = &model->meshes[model->num_meshes++];
+    mesh->index_offset = mesh_idx_offset;
+    mesh->num_indices  = model->num_indices - mesh_idx_offset;
+
+    // Material
+    const struct aiMaterial *ai_mat =
+      scene->mMaterials[ai_mesh->mMaterialIndex];
+
+    struct aiString ai_mat_name;
+    aiGetMaterialString(ai_mat, AI_MATKEY_NAME, &ai_mat_name);
+
+    if (!is_str_equal(ai_mat_name.data, "DefaultMaterial"))
+      mesh->material_idx = ai_mesh->mMaterialIndex;
+    else
+      mesh->material_idx = INVALID_MATERIAL_ID;
   }
 
   // Process children
@@ -226,44 +427,46 @@ void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
   }
 }
 
-// "By default, all 3D data is provided in a right-handed coordinate system
-// such as OpenGL uses." "The output face winding is counterclockwise."
-// -https://the-asset-importer-lib-documentation.readthedocs.io/en/latest/usage/use_the_lib.html
 model_t *assimp_import_model(const char *model_file_path) {
   // Start the import on the given file with some example postprocessing
   // Usually - if speed is not the most important aspect for you - you'll t
   // probably to request more postprocessing than we do in this example.
+  // -https://the-asset-importer-lib-documentation.readthedocs.io/en/latest/usage/use_the_lib.html
+  unsigned int ai_import_flags = 0;
+  ai_import_flags |= aiProcess_CalcTangentSpace;
+  // ai_import_flags |= aiProcess_GenSmoothNormals;
+  ai_import_flags |= aiProcess_Triangulate;
+  ai_import_flags |= aiProcess_JoinIdenticalVertices;
+  ai_import_flags |= aiProcess_FlipUVs; // for OpenGL
+  ai_import_flags |= aiProcess_SortByPType;
 
-  // This might take a long time in debug builds...
-  const struct aiScene *scene = aiImportFile(
-    model_file_path, aiProcess_CalcTangentSpace | aiProcess_Triangulate |
-                       aiProcess_JoinIdenticalVertices |
-                       // aiProcess_MakeLeftHanded |
-                       // aiProcess_FlipWindingOrder       |
-                       aiProcess_SortByPType);
+  // The following could be needed based on backend's coordinate system:
+  // aiProcess_MakeLeftHanded
+  // aiProcess_FlipWindingOrder
+  // "By default, all 3D data is provided in a right-handed coordinate system
+  // such as OpenGL uses." "The output face winding is counterclockwise."
+  // -https://the-asset-importer-lib-documentation.readthedocs.io/en/latest/usage/use_the_lib.html
+
+  // "aiImportFile" takes longer in debug builds and is potentially really slow
+  const struct aiScene *scene = aiImportFile(model_file_path, ai_import_flags);
 
   if (scene == NULL) {
     printf("ASSIMP MESH IMPORT ERROR: %s", aiGetErrorString());
-    return false;
+    return NULL;
   }
+
+  char directory_path[256];
+  get_directory_path(model_file_path, directory_path, sizeof(directory_path));
 
   // Now we can access the file's contents
   model_t *m = alloc_model(scene);
   assimp_process_node(scene->mRootNode, scene, m, mat44_identity());
+  assimp_process_materials(m, directory_path, scene);
 
   // We're done. Release all resources associated with this import
   aiReleaseImport(scene);
 
   return m;
-}
-
-void draw_model(const model_t *m) {
-  for (int i = 0; i < m->num_mesh_ranges; i++) {
-    uint32_t base_element  = m->mesh_ranges[i].index_offset;
-    uint32_t num_elements  = m->mesh_ranges[i].num_indices;
-    uint32_t num_instances = 1;
-    gfx_draw(base_element, num_elements, num_instances);
-  }
 }
 
 double get_time_seconds() {
@@ -291,19 +494,16 @@ int main(void) {
     glfwTerminate();
     exit(EXIT_FAILURE);
   }
-
   glfwSetKeyCallback(window, key_callback);
 
   glfwMakeContextCurrent(window);
-
+  glfwSwapInterval(0);
+  glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
   int version = gladLoadGL();
   if (version == 0) {
     printf("Failed to initialize OpenGL context\n");
     exit(EXIT_FAILURE);
   }
-
-  glfwSwapInterval(1);
-  glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
   const int sample_count = 1;
 
@@ -319,117 +519,163 @@ int main(void) {
       },
   });
 
-  example_scene_t example_scene      = {0};
-  const int num_example_scene_models = 4;
-  example_scene.models = malloc(sizeof(model_t *) * num_example_scene_models);
-  example_scene.models[0] = assimp_import_model("assets/sponza/sponza.gltf");
-  example_scene.models[1] =
-    assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
-  example_scene.models[2] = assimp_import_model("assets/teapot/teapot.fbx");
-  example_scene.models[3] = assimp_import_model("assets/suzanne/suzanne.fbx");
+  const int num_example_scene_models = 2;
+  model_t *example_scene_models[]    = {
+    assimp_import_model("assets/sponza/sponza.gltf"),
+    assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx"),
+    // assimp_import_model("assets/teapot/teapot.fbx"),
+    // assimp_import_model("assets/suzanne/suzanne.fbx"),
+  };
 
-  model_view_t example_scene_views[num_example_scene_models];
-
-  for (int i = 0; i < num_example_scene_models; i++) {
-    const model_t *m = example_scene.models[i];
-    model_view_t *v  = &example_scene_views[i];
-    v->model_idx     = i;
-
-    v->vbuf = gfx_make_buf(&(gfx_buffer_desc){
-      .data  = m->vertices,
-      .size  = sizeof(vertex_t) * m->num_vertices,
-      .type  = GFX_TYPE_VERTEX,
-      .usage = GFX_USAGE_STATIC,
-    });
-
-    v->ibuf = gfx_make_buf(&(gfx_buffer_desc){
-      .data  = m->indices,
-      .size  = sizeof(unsigned int) * m->num_indices,
-      .type  = GFX_TYPE_INDEX,
-      .usage = GFX_USAGE_STATIC,
-    });
-
-    v->transform = mat44_identity();
-
-    if (!m || m->num_vertices <= 0 || m->num_indices <= 0 ||
-        m->num_mesh_ranges <= 0) {
-      printf("IMPORT FAILED!\n");
-      exit(EXIT_FAILURE);
-    }
-  }
-
-  example_scene_views[2].transform.w.x += 2.0f; // teapot
-  example_scene_views[3].transform.w.x -= 2.0f; // suzanne
-
-  int width, height, channels;
-  unsigned char *pixels =
-    stbi_load("assets/grid_texture.png", &width, &height, &channels, 4);
-  if (!pixels) {
-    printf("Failed to load texture\n");
-    exit(EXIT_FAILURE);
-  }
-
-  gfx_image grid_image = gfx_make_image(&(gfx_image_desc){
-    .data         = pixels,
-    .size         = sizeof(pixels),
-    .width        = width,
-    .height       = height,
-    .image_type   = GFX_IMAGETYPE_2D,
-    .pixel_format = GFX_PIXELFORMAT_RGBA8,
-    .sample_count = sample_count,
-  });
-
-  gfx_view grid_texture_view = gfx_make_texture_view(&(gfx_image_view_desc){
-    .image = grid_image,
-  });
-
-  gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
-    .min_filter    = GFX_FILTER_NEAREST,
-    .mag_filter    = GFX_FILTER_NEAREST,
-    .mipmap_filter = GFX_FILTER_NEAREST,
+  gfx_sampler sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_LINEAR,
+    .mag_filter    = GFX_FILTER_LINEAR,
+    .mipmap_filter = GFX_FILTER_LINEAR,
     .wrap_u        = GFX_WRAP_REPEAT,
     .wrap_v        = GFX_WRAP_REPEAT,
   });
 
-  const int model_vertex_uniform_block_slot = 0;
+  gfx_model_t example_scene_gfx_models[num_example_scene_models];
+  for (int i = 0; i < num_example_scene_models; i++) {
+    const model_t *model = example_scene_models[i];
 
-  gfx_shader shader = gfx_make_shader(&(gfx_shader_desc){
+    if (!model || model->num_vertices <= 0 || model->num_indices <= 0 ||
+        model->num_meshes <= 0) {
+      printf("IMPORT FAILED!\n");
+      exit(EXIT_FAILURE);
+    }
+
+    gfx_model_t *gfx_model = &example_scene_gfx_models[i];
+
+    gfx_model->transform = mat44_identity();
+
+    gfx_model->vbuf = gfx_make_buf(&(gfx_buffer_desc){
+      .data  = model->vertices,
+      .size  = sizeof(vertex_t) * model->num_vertices,
+      .type  = GFX_TYPE_VERTEX,
+      .usage = GFX_USAGE_STATIC,
+    });
+
+    gfx_model->ibuf = gfx_make_buf(&(gfx_buffer_desc){
+      .data  = model->indices,
+      .size  = sizeof(unsigned int) * model->num_indices,
+      .type  = GFX_TYPE_INDEX,
+      .usage = GFX_USAGE_STATIC,
+    });
+
+    const size_t num_textures = model->num_textures;
+    gfx_model->gfx_images     = malloc(sizeof(gfx_image) * num_textures);
+    gfx_model->gfx_views      = malloc(sizeof(gfx_view) * num_textures);
+    gfx_model->num_images     = num_textures;
+    gfx_model->num_views      = num_textures;
+
+    for (unsigned int j = 0; j < num_textures; j++) {
+      const texture_t *tex = &model->textures[j];
+
+      const unsigned int w = tex->width;
+      const unsigned int h = tex->height;
+      const void *data     = (void *)tex->pixels;
+      const size_t size    = w * h * 4;
+
+      gfx_image image = gfx_make_image(&(gfx_image_desc){
+        .data         = data,
+        .size         = size,
+        .width        = w,
+        .height       = h,
+        .image_type   = GFX_IMAGETYPE_2D,
+        .pixel_format = GFX_PIXELFORMAT_RGBA8,
+        .sample_count = sample_count,
+      });
+
+      gfx_view view = gfx_make_texture_view(&(gfx_image_view_desc){
+        .image = image,
+      });
+
+      gfx_model->gfx_images[j] = image;
+      gfx_model->gfx_views[j]  = view;
+    }
+
+    gfx_model->gfx_meshes     = malloc(sizeof(gfx_mesh_t) * model->num_meshes);
+    gfx_model->num_gfx_meshes = model->num_meshes;
+    for (unsigned int j = 0; j < model->num_meshes; j++) {
+      mesh_t *model_mesh         = &model->meshes[j];
+      gfx_mesh_t *gfx_mesh       = &gfx_model->gfx_meshes[j];
+      gfx_mesh->num_indices      = model_mesh->num_indices;
+      gfx_mesh->index_offset     = model_mesh->index_offset;
+      gfx_mesh->gfx_material_idx = model_mesh->material_idx;
+    }
+
+    gfx_model->gfx_materials =
+      malloc(sizeof(gfx_material_t) * model->num_materials);
+    gfx_model->num_gfx_materials = model->num_materials;
+
+    for (unsigned int j = 0; j < model->num_materials; j++) {
+      gfx_material_t *gfx_material     = &gfx_model->gfx_materials[j];
+      const material_t *model_material = &model->materials[j];
+
+      gfx_material->diffuse_idx = model_material->diffuse_idx;
+      gfx_material->normal_idx  = model_material->normals_idx;
+    }
+  }
+
+  const int model_vertex_uniform_block_slot = 0;
+  //
+  gfx_shader pbr_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec3 v_normal;\n"
-            "layout (location = 2) in vec2 v_tex0;\n"
-            "layout (location = 3) in vec4 v_col0;\n"
+            "layout (location = 2) in vec3 v_tangent;\n"
+            "layout (location = 3) in vec3 v_bitangent;\n"
+            "layout (location = 4) in vec2 v_tex0;\n"
+            "layout (location = 5) in vec4 v_col0;\n"
             "uniform mat4 view;\n"
             "uniform mat4 proj;\n"
             "uniform mat4 model;\n"
-            "out vec3 normal;\n"
+            "out mat3 tbn;\n"
             "out vec2 texcoord;\n"
             "out vec4 color;\n"
             "void main()\n"
             "{\n"
+            "   vec3 n = normalize(mat3(model) * v_normal);\n"
+            "   vec3 t = normalize(mat3(model) * v_tangent);\n"
+            "   t = normalize(t - dot(t, n) * n);\n"
+            "   vec3 b = cross(n, t); // make tangent perpendicular to normal\n"
+            "   tbn = mat3(t, b, n); // columns: tangent, bitangent, normal\n"
+            "   texcoord = v_tex0;\n"
+            "   color = v_col0;\n"
             "   gl_Position = proj * view * model * vec4(v_pos, 1.0);\n"
-            // "   normal      = mat3(view) * v_normal;\n"
-            "   normal      = v_normal;\n"
-            "   texcoord    = v_tex0;\n"
-            "   color       = v_col0;\n"
             "}\0",
-    .frag =
-      "#version 460 core\n"
-      "uniform sampler2D tex;\n"
-      "in vec3 normal;\n"
-      "in vec2 texcoord;\n"
-      "in vec4 color;\n"
-      "out vec4 FragColor;\n"
-      "void main()\n"
-      "{\n"
-      "   FragColor = texture(tex, texcoord) * color * vec4(normal.rgb, 1);\n"
-      "}\n\0",
+
+    .frag = "#version 460 core\n"
+            "uniform sampler2D diffuse;\n"
+            "uniform sampler2D normal;\n"
+            "in mat3 tbn;\n"
+            "in vec2 texcoord;\n"
+            "in vec4 color;\n"
+            "out vec4 FragColor;\n"
+            "void main()\n"
+            "{\n"
+            "   vec3 n = texture(normal, texcoord).rgb;\n"
+            "   n = normalize(n * 2.0 - 1.0);\n"
+            "\n"
+            "   vec3 worldNormal = normalize(tbn * n);\n"
+            "   vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));\n"
+            "   float ndotl = max(dot(worldNormal, lightDir), 0.0);\n"
+            "   ndotl = mix(0.25, 1.0, ndotl);\n"
+            "\n"
+            "   vec4 diffuseColor = texture(diffuse, texcoord) * color;\n"
+            "   if (diffuseColor.a < 0.5) discard;\n"
+            "\n"
+            "   FragColor = vec4(diffuseColor.rgb * ndotl, diffuseColor.a);\n"
+            "}\n\0",
     .attributes =
       {
         [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.glsl_name = "v_normal", .format = GFX_VERTEX_FORMAT_VEC3},
-        [2] = {.glsl_name = "v_tex0", .format = GFX_VERTEX_FORMAT_VEC2},
-        [3] = {.glsl_name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.glsl_name = "v_tangent", .format = GFX_VERTEX_FORMAT_VEC3},
+        [3] = {.glsl_name = "v_bitangent", .format = GFX_VERTEX_FORMAT_VEC3},
+        [4] = {.glsl_name = "v_tex0", .format = GFX_VERTEX_FORMAT_VEC2},
+        [5] = {.glsl_name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
       },
     .uniform_blocks[model_vertex_uniform_block_slot] =
       {
@@ -446,43 +692,122 @@ int main(void) {
       {
         [0] =
           {
-            .glsl_name    = "tex",
+            .glsl_name    = "diffuse",
             .stage        = GFX_SHADERSTAGE_FRAGMENT,
-            .texture_view = grid_texture_view,
-            .sampler      = grid_texture_sampler,
+            .view_slot    = 0,
+            .sampler_slot = 0,
+          },
+        [1] =
+          {
+            .glsl_name    = "normal",
+            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .view_slot    = 1,
+            .sampler_slot = 0,
           },
       },
-
   });
 
-  glEnable(GL_DEPTH_TEST);
-  gfx_pipeline pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
-    .shader = shader,
+  gfx_shader default_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = "#version 460 core\n"
+            "layout (location = 0) in vec3 v_pos;\n"
+            "layout (location = 1) in vec3 v_normal;\n"
+            "layout (location = 2) in vec3 v_tangent;\n"
+            "layout (location = 3) in vec3 v_bitangent;\n"
+            "layout (location = 4) in vec2 v_tex0;\n"
+            "layout (location = 5) in vec4 v_col0;\n"
+            "uniform mat4 view;\n"
+            "uniform mat4 proj;\n"
+            "uniform mat4 model;\n"
+            "out vec2 texcoord;\n"
+            "out vec4 color;\n"
+            "out vec3 normal;\n"
+            "void main()\n"
+            "{\n"
+            "   normal      = normalize(mat3(model) * v_normal);\n"
+            "   texcoord    = v_tex0;\n"
+            "   color       = v_col0;\n"
+            "   gl_Position = proj * view * model * vec4(v_pos, 1.0);\n"
+            "}\0",
+    .frag = "#version 460 core\n"
+            "in vec3 normal;\n"
+            "in vec2 texcoord;\n"
+            "in vec4 color;\n"
+            "out vec4 FragColor;\n"
+            "void main()\n"
+            "{\n"
+            "\n"
+            "   vec3 worldNormal = normalize(normal);\n"
+            "   vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));\n"
+            "   float ndotl = max(dot(worldNormal, lightDir), 0.0);\n"
+            "   ndotl = mix(0.25, 1.0, ndotl);\n"
+            "\n"
+            "   FragColor = vec4(color.rgb * ndotl, 1.0);\n"
+            "}\n\0",
+    .attributes =
+      {
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_normal", .format = GFX_VERTEX_FORMAT_VEC3},
+        [2] = {.glsl_name = "v_tangent", .format = GFX_VERTEX_FORMAT_VEC3},
+        [3] = {.glsl_name = "v_bitangent", .format = GFX_VERTEX_FORMAT_VEC3},
+        [4] = {.glsl_name = "v_tex0", .format = GFX_VERTEX_FORMAT_VEC2},
+        [5] = {.glsl_name = "v_col0", .format = GFX_VERTEX_FORMAT_VEC4},
+      },
+    .uniform_blocks[model_vertex_uniform_block_slot] =
+      {
+        .stage = GFX_SHADERSTAGE_VERTEX,
+        .size  = sizeof(model_vertex_uniforms),
+        .glsl_uniforms =
+          {
+            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
+            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
+            [2] = {.glsl_name = "model", .format = GFX_UNIFORM_FORMAT_MAT4},
+          },
+      },
+  });
+
+  gfx_pipeline pbr_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .shader = pbr_shader,
     .attributes =
       {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC3},
-        [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
-        [3] = {.format = GFX_VERTEX_FORMAT_VEC4},
+        [2] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [3] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [4] = {.format = GFX_VERTEX_FORMAT_VEC2},
+        [5] = {.format = GFX_VERTEX_FORMAT_VEC4},
       },
-    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
-    .index_format     = GFX_INDEX_FORMAT_UINT32,
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .index     = GFX_INDEX_FORMAT_UINT32,
+    .depth =
+      {
+        .is_write     = true,
+        .pixel_format = GFX_PIXELFORMAT_DEPTH,
+        .compare_func = GFX_COMPARE_LEQUAL,
+      },
+    .cull = GFX_CULL_BACK,
+  });
+
+  gfx_pipeline default_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .shader = default_shader,
+    .attributes =
+      {
+        [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [2] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [3] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [4] = {.format = GFX_VERTEX_FORMAT_VEC2},
+        [5] = {.format = GFX_VERTEX_FORMAT_VEC4},
+      },
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .index     = GFX_INDEX_FORMAT_UINT32,
     .depth =
       {
         .pixel_format = GFX_PIXELFORMAT_DEPTH,
         .compare_func = GFX_COMPARE_LEQUAL,
         .is_write     = true,
       },
+    .cull = GFX_CULL_BACK,
   });
-
-  gfx_pass pass = {
-    .width        = window_w,
-    .height       = window_h,
-    .color_format = GFX_PIXELFORMAT_RGBA8,
-    .depth_format = GFX_PIXELFORMAT_DEPTH,
-    .sample_count = sample_count,
-    .swapchain    = {.opengl = {.framebuffer = 0}},
-  };
 
   double t0               = get_time_seconds();
   float angle             = 0;
@@ -493,10 +818,8 @@ int main(void) {
     double dt = t1 - t0;
     t0        = t1;
 
-    glfwGetFramebufferSize(window, &pass.width, &pass.height);
-
-    gfx_begin_pass(&pass);
-    gfx_use_pipeline(&pipeline);
+    int w, h;
+    glfwGetFramebufferSize(window, &w, &h);
 
     int tabState = glfwGetKey(window, GLFW_KEY_TAB);
     if (tabState == GLFW_PRESS && tabPressedLastFrame == GLFW_RELEASE) {
@@ -587,10 +910,10 @@ int main(void) {
       vec3_t up       = vec3_normalize(vec3_cross(right, forward));
 
       // Movement speed
-      float speed = 7.0f * dt;
+      float speed = 2.0f * dt;
 
       if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) {
-        speed *= 3.0f;
+        speed *= 5.0f;
       }
 
       if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
@@ -605,34 +928,70 @@ int main(void) {
       // Build view matrix
       cam_view = mat44_look_at_rh(cam_pos, vec3_add(cam_pos, forward), up);
 
-      // Perspective
-
       break;
     }
     }
 
+    gfx_pass geomerty_pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH,
+      .sample_count = sample_count,
+      .swapchain    = {.opengl = {.framebuffer = 0}},
+    };
+    gfx_begin_pass(&geomerty_pass);
+
     for (int i = 0; i < num_example_scene_models; i++) {
-      model_t *m      = example_scene.models[i];
-      model_view_t *v = &example_scene_views[i];
+      const model_t *model   = example_scene_models[i];
+      gfx_model_t *gfx_model = &example_scene_gfx_models[i];
 
       model_vertex_uniforms model_vertex_uniforms = {
         .view  = cam_view,
         .proj  = cam_proj,
-        .model = v->transform,
+        .model = gfx_model->transform,
       };
 
-      gfx_use_uniforms(model_vertex_uniform_block_slot, &model_vertex_uniforms,
-        sizeof(model_vertex_uniforms));
+      for (unsigned int mesh_i = 0; mesh_i < model->num_meshes; mesh_i++) {
+        const gfx_mesh_t *gfx_mesh = &gfx_model->gfx_meshes[mesh_i];
 
-      gfx_use_bindings(&(gfx_bindings){
-        .vertex_buffer = v->vbuf,
-        .index_buffer  = v->ibuf,
-      });
+        uint32_t base_element  = gfx_mesh->index_offset;
+        uint32_t num_elements  = gfx_mesh->num_indices;
+        uint32_t num_instances = 1;
 
-      draw_model(m);
+        bool is_default_mat = gfx_mesh->gfx_material_idx == INVALID_MATERIAL_ID;
+
+        if (!is_default_mat) {
+          gfx_use_pipeline(&pbr_pipeline);
+        } else {
+          gfx_use_pipeline(&default_pipeline);
+        }
+
+        gfx_use_uniforms(model_vertex_uniform_block_slot,
+          &model_vertex_uniforms, sizeof(model_vertex_uniforms));
+
+        gfx_bindings bindings = (gfx_bindings){
+          .vertex_buffer = gfx_model->vbuf,
+          .index_buffer  = gfx_model->ibuf,
+        };
+        if (!is_default_mat) {
+          const gfx_material_t *gfx_mat =
+            &gfx_model->gfx_materials[gfx_mesh->gfx_material_idx];
+
+          if (gfx_mat->diffuse_idx != INVALID_TEXTURE_ID)
+            bindings.views[0] = gfx_model->gfx_views[gfx_mat->diffuse_idx];
+          if (gfx_mat->normal_idx != INVALID_TEXTURE_ID)
+            bindings.views[1] = gfx_model->gfx_views[gfx_mat->normal_idx];
+
+          bindings.samplers[0] = sampler;
+        }
+        gfx_use_bindings(&bindings);
+
+        gfx_draw(base_element, num_elements, num_instances);
+      }
     }
 
-    gfx_end_pass(&pass);
+    gfx_end_pass(&geomerty_pass);
 
     gfx_flush();
 

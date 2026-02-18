@@ -218,15 +218,6 @@ int main(void) {
     .usage = GFX_USAGE_STATIC,
   });
 
-  gfx_bindings particle_mesh_bindings = {
-    .vertex_buffer = quad_vertex_buffer,
-    .storage_buffers =
-      {
-        [0] = particle_ssbo,
-        [1] = camera_ssbo,
-      },
-  };
-
   gfx_shader particle_compute_shader = gfx_make_shader(&(gfx_shader_desc){
     .compute = R"(
 #version 460 core
@@ -326,20 +317,13 @@ void main() {
       },
   });
 
-  gfx_pass particle_compute_pass = {
-    .is_compute = true,
-  };
-
   gfx_pipeline particle_compute_pipeline =
     gfx_make_pipeline(&(gfx_pipeline_desc){
       .is_compute = true,
       .shader     = particle_compute_shader,
     });
 
-  gfx_bindings particle_compute_bindings = {
-    .storage_buffers[0] = particle_ssbo,
-  };
-
+  
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = R"(
 #version 460 core
@@ -400,8 +384,8 @@ void main() {
           {
             .glsl_name    = "tex",
             .stage        = GFX_SHADERSTAGE_FRAGMENT,
-            .texture_view = grid_texture_view,
-            .sampler      = grid_texture_sampler,
+            .view_slot = 0,
+            .sampler_slot = 0,
           },
       },
   });
@@ -414,7 +398,7 @@ void main() {
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
-    .primitive_format = GFX_PRIMITIVE_TRIANGLES,
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
     .colors[0] = {
       // How each color attachment stores its data in the framebuffer 
       .pixel_format = GFX_PIXELFORMAT_RGBA8,
@@ -431,24 +415,24 @@ void main() {
     },
   }); 
 
-  gfx_pass geometry_pass = {
-    .width        = window_w,
-    .height       = window_h,
-    .color_format = GFX_PIXELFORMAT_RGBA8,
-    .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    .sample_count = sample_count,
-    .swapchain    = swapchain,
-  };
-
   double t0 = get_time_seconds();
   while (!glfwWindowShouldClose(window)) {
     double t1 = get_time_seconds();
     double dt = t1 - t0;
     t0        = t1;
 
+    int w, h;
+    glfwGetFramebufferSize(window, &w, &h);
+
+    gfx_pass particle_compute_pass = {
+      .is_compute = true,
+    };
     gfx_begin_pass(&particle_compute_pass);
     gfx_use_pipeline(&particle_compute_pipeline);
-    gfx_use_bindings(&particle_compute_bindings);
+
+    gfx_use_bindings(&(gfx_bindings){
+      .storage_buffers[0] = particle_ssbo,
+    });
     const int uniform_buffer_slot    = 0;
     particle_compute_params_t params = {
       .time          = (float)t1,
@@ -463,9 +447,26 @@ void main() {
     gfx_dispatch(num_groups_x, 1, 1);
     gfx_end_pass(&particle_compute_pass);
 
+    gfx_pass geometry_pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .sample_count = sample_count,
+      .swapchain    = swapchain,
+    };
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
-    gfx_use_bindings(&particle_mesh_bindings);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = quad_vertex_buffer,
+      .storage_buffers =
+        {
+          [0] = particle_ssbo,
+          [1] = camera_ssbo,
+        },
+      .views[0]    = grid_texture_view,
+      .samplers[0] = grid_texture_sampler,
+    });
     const int instance_count = num_particles;
     gfx_draw(0, 6, instance_count); // instanced draw
     gfx_end_pass(&geometry_pass);
