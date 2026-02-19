@@ -40,6 +40,7 @@ enum {
   GFX_MAX_VIEW_BINDSLOTS          = 32,
   GFX_MAX_SAMPLER_BINDSLOTS       = 12,
   GFX_MAX_SHADER_TEXTURE_SAMPLERS = 32,
+  GFX_MAX_MIPMAPS                 = 16,
 };
 
 // Resource handles
@@ -804,6 +805,7 @@ typedef struct _gfx_gl_image_t {
   int sample_count;
 
   int num_slices;
+  int num_mips;
 
   GLenum gl_target;
   GLuint gl_texture;
@@ -945,6 +947,36 @@ typedef _gfx_vulkan_state_t _gfx_state_t;
 // GFX State
 
 static _gfx_state_t _gfx;
+
+// General helpers
+
+int gfx_pixel_format_channels(gfx_pixel_format fmt) {
+  switch (fmt) {
+  case GFX_PIXELFORMAT_R8:
+  case GFX_PIXELFORMAT_R16F:
+  case GFX_PIXELFORMAT_R32F:
+    return 1;
+
+  case GFX_PIXELFORMAT_RG8:
+  case GFX_PIXELFORMAT_RG16F:
+  case GFX_PIXELFORMAT_RG32F:
+    return 2;
+
+  case GFX_PIXELFORMAT_RGBA8:
+  case GFX_PIXELFORMAT_BGRA8:
+  case GFX_PIXELFORMAT_RGBA16F:
+  case GFX_PIXELFORMAT_RGBA32F:
+  case GFX_PIXELFORMAT_SRGB8A8:
+    return 4;
+
+  case GFX_PIXELFORMAT_DEPTH:
+  case GFX_PIXELFORMAT_DEPTH_STENCIL:
+  case GFX_PIXELFORMAT_INVALID:
+  case GFX_PIXELFORMAT_NONE:
+  default:
+    return 0; // unsupported or non-color formats
+  }
+}
 
   // API type to backend type helpers
 
@@ -1249,13 +1281,22 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       _gfx_pixel_format_to_gl_internalformat(desc->pixel_format);
     GFX_ASSERT(internalformat != 0);
 
-    // TODO: Handle mips
-    const int num_mips   = 1;
+    GLenum format = _gfx_pixel_format_to_gl_format(desc->pixel_format);
+    GFX_ASSERT(format != 0);
+    GLenum type = _gfx_pixel_format_to_gl_type(desc->pixel_format);
+    GFX_ASSERT(type != 0);
+
+    const int channels = gfx_pixel_format_channels(desc->pixel_format);
+    GFX_ASSERT(channels != 0);
+
     const int num_slices = desc->image_type == GFX_IMAGETYPE_CUBE ? 6 : 1;
 
-    const GLsizei mip_width  = desc->width;
-    const GLsizei mip_height = desc->height;
-    const GLsizei mip_depth  = num_slices;
+    int max_dim  = desc->width > desc->height ? desc->width : desc->height;
+    int num_mips = 1 + (int)floor(log2((double)max_dim));
+
+    const GLsizei image_width  = desc->width;
+    const GLsizei image_height = desc->height;
+    const GLsizei image_depth  = num_slices;
 
     // Allocating immutable image storage for deterministic behavior across the
     // API, this is how the API works elsewhere (immutable pipelines etc.)
@@ -1266,75 +1307,118 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       // switch(...)
       // glTexStorage3DMultisample(...);
     } else {
+
       switch (desc->image_type) {
       case GFX_IMAGETYPE_2D:
-      case GFX_IMAGETYPE_CUBE:
+      case GFX_IMAGETYPE_CUBE: {
         // Cube maps are treated as 6 layers of a 2D
         // texture in OpenGL, "glTexStorage2D" allocates
         // all 6 automatically if target is
         // GL_TEXTURE_CUBE_MAP
-        glTexStorage2D(target, num_mips, internalformat, mip_width, mip_height);
+        glTexStorage2D(
+          target, num_mips, internalformat, image_width, image_height);
         _GFX_CHECK_GL_ERROR();
+
         break;
+      }
       case GFX_IMAGETYPE_3D:
-      case GFX_IMAGETYPE_ARRAY: // Arrays are width * height * num_layers
-        glTexStorage3D(
-          target, num_mips, internalformat, mip_width, mip_height, mip_depth);
+      case GFX_IMAGETYPE_ARRAY: {
+        // Arrays are width * height * num_layers
+        glTexStorage3D(target, num_mips, internalformat, image_width,
+          image_height, image_depth);
         _GFX_CHECK_GL_ERROR();
         break;
       }
-    }
-
-    GLenum format = _gfx_pixel_format_to_gl_format(desc->pixel_format);
-    GFX_ASSERT(format != 0);
-
-    GLenum type = _gfx_pixel_format_to_gl_type(desc->pixel_format);
-    GFX_ASSERT(type != 0);
-
-    const GLvoid *data = (GLvoid *)desc->data;
-
-    // TODO: Handle mip-mapping for(int mip_index...)
-    const int mip_index = 0;
-    const GLint level   = mip_index;
-
-    // TODO: Handle texture compression
-
-    if (data) {
-      GLint xoffset = 0;
-      GLint yoffset = 0;
-      GLint zoffset = 0;
-
-      if (is_msaa) {
-        // TODO
-      } else {
-        switch (desc->image_type) {
-        case GFX_IMAGETYPE_2D: {
-          glTexSubImage2D(target, level, xoffset, yoffset, mip_width,
-            mip_height, format, type, data);
-          _GFX_CHECK_GL_ERROR();
-          break;
-        }
-        case GFX_IMAGETYPE_CUBE: {
-          const size_t face_size = (size_t)mip_width * mip_height *
-                                   _gfx_bytes_per_pixel(desc->pixel_format);
-          for (int i = 0; i < 6; i++) {
-            const GLenum gl_cubeface_target = _gfx_gl_cubeface_target(i);
-            const void *face_data = (const uint8_t *)data + i * face_size;
-            glTexSubImage2D(gl_cubeface_target, level, xoffset, yoffset,
-              mip_width, mip_height, format, type, face_data);
-            _GFX_CHECK_GL_ERROR();
-          }
-          break;
-        }
-        case GFX_IMAGETYPE_3D:
-        case GFX_IMAGETYPE_ARRAY:
-          glTexSubImage3D(target, level, xoffset, yoffset, zoffset, mip_width,
-            mip_height, mip_depth, format, type, data);
-          _GFX_CHECK_GL_ERROR();
-          break;
-        }
       }
+
+      switch (desc->image_type) {
+      case GFX_IMAGETYPE_2D: {
+        glTexSubImage2D(
+          target, 0, 0, 0, desc->width, desc->height, format, type, desc->data);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      }
+      case GFX_IMAGETYPE_CUBE: {
+        const size_t face_size = (size_t)desc->width * desc->height *
+                                 _gfx_bytes_per_pixel(desc->pixel_format);
+        for (int i = 0; i < 6; i++) {
+          const GLenum gl_cubeface_target = GL_TEXTURE_CUBE_MAP_POSITIVE_X + i;
+          const GLvoid *face_data = (const uint8_t *)desc->data + i * face_size;
+          glTexSubImage2D(gl_cubeface_target, 0, 0, 0, desc->width,
+            desc->height, format, type, face_data);
+          _GFX_CHECK_GL_ERROR();
+        }
+        break;
+      }
+      case GFX_IMAGETYPE_3D:
+      case GFX_IMAGETYPE_ARRAY: {
+        glTexSubImage3D(target, 0, 0, 0, 0, desc->width, desc->height,
+          num_slices, format, type, desc->data);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      }
+      }
+
+      glGenerateMipmap(target);
     }
+
+    // const GLvoid *data = (GLvoid *)desc->data;
+    // GFX_ASSERT(data);
+
+    // for (GLint mip_level_i = 0; mip_level_i < num_mips; mip_level_i++) {
+    //
+    //   // TODO: Handle texture compression
+    //   GLint xoffset = 0;
+    //   GLint yoffset = 0;
+    //   GLint zoffset = 0;
+    //
+    //   const int mip_w     = max(desc->width >> mip_level_i, 1);
+    //   const int mip_h     = max(desc->height >> mip_level_i, 1);
+    //   const int mip_depth = (desc->image_type == GFX_IMAGETYPE_3D)
+    //                           ? max(num_slices, mip_level_i)
+    //                           : num_slices;
+    //
+    //   GLvoid *mipdata = mipmaps[mip_level_i];
+    //
+    //   if (is_msaa) {
+    //     // TODO
+    //   } else {
+    //     switch (desc->image_type) {
+    //     case GFX_IMAGETYPE_2D: {
+    //       glTexSubImage2D(target, mip_level_i, xoffset, yoffset, mip_w,
+    //       mip_h,
+    //         format, type, mipdata);
+    //       _GFX_CHECK_GL_ERROR();
+    //       break;
+    //     }
+    //     case GFX_IMAGETYPE_CUBE: {
+    //       const size_t face_size =
+    //         (size_t)mip_w * mip_h *
+    //         _gfx_bytes_per_pixel(desc->pixel_format);
+    //       for (int i = 0; i < 6; i++) {
+    //         const GLenum gl_cubeface_target =
+    //           GL_TEXTURE_CUBE_MAP_POSITIVE_X + i;
+    //         const GLvoid *face_data = (const uint8_t *)mipdata + i *
+    //         face_size; glTexSubImage2D(gl_cubeface_target, mip_level_i,
+    //         xoffset, yoffset,
+    //           mip_w, mip_h, format, type, face_data);
+    //         _GFX_CHECK_GL_ERROR();
+    //       }
+    //       break;
+    //     }
+    //     case GFX_IMAGETYPE_3D:
+    //     case GFX_IMAGETYPE_ARRAY:
+    //       glTexSubImage3D(target, mip_level_i, xoffset, yoffset, zoffset,
+    //       mip_w,
+    //         mip_h, mip_depth, format, type, mipdata);
+    //       _GFX_CHECK_GL_ERROR();
+    //       break;
+    //     }
+    //   }
+    //
+    //   free(mipdata);
+    // }
+    // free(mipmaps);
 
     glBindTexture(target, 0);
     _GFX_CHECK_GL_ERROR();
@@ -1346,6 +1430,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     img->height       = desc->height;
 
     img->num_slices = num_slices;
+    img->num_mips   = num_mips;
 
     img->gl_target  = target;
     img->gl_texture = gl_tex;
@@ -1391,7 +1476,7 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
     // Specifies lowest level of detail of the view.
     GLuint minlevel = 0;
     // Specifies the number of levels of detail to include in the view.
-    GLuint numlevels = 1;
+    GLuint numlevels = img->num_mips;
     // Specifies the index of the first layer to include in the view.
     GLuint minlayer = 0;
     // Specifies the number of layers to include in the view.
@@ -1454,15 +1539,25 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
 
     const GLint gl_min_filter =
       (GLint)_gfx_min_filter(desc->min_filter, desc->mipmap_filter);
+    GFX_ASSERT(gl_min_filter != (GLenum)0);
     const GLint gl_mag_filter = (GLint)_gfx_mag_filter(desc->mag_filter);
+    GFX_ASSERT(gl_mag_filter != (GLenum)0);
+
     glSamplerParameteri(gl_sampler, GL_TEXTURE_MIN_FILTER, gl_min_filter);
     _GFX_CHECK_GL_ERROR();
     glSamplerParameteri(gl_sampler, GL_TEXTURE_MAG_FILTER, gl_mag_filter);
     _GFX_CHECK_GL_ERROR();
 
+    GLint gl_max_lod;
+    glGetIntegerv(GL_MAX_TEXTURE_LOD_BIAS, &gl_max_lod);
+    _GFX_CHECK_GL_ERROR();
+
     // OpenGL requires mipmap lod min/max to be -1000 to +1000
-    const float min_lod = vecmath_clamp(desc->min_lod, 0.0f, 1000.0f);
-    const float max_lod = vecmath_clamp(desc->max_lod, 0.0f, 1000.0f);
+    float max_lod = min(desc->max_lod, gl_max_lod);
+    if (max_lod <= 0) {
+      max_lod = gl_max_lod;
+    }
+    const float min_lod = min(desc->min_lod, max_lod);
     glSamplerParameterf(gl_sampler, GL_TEXTURE_MIN_LOD, min_lod);
     _GFX_CHECK_GL_ERROR();
     glSamplerParameterf(gl_sampler, GL_TEXTURE_MAX_LOD, max_lod);
@@ -1505,23 +1600,14 @@ gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc) {
 
     if (desc->max_anistropy > 1) {
       GLint max_supported = 0;
-      glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &max_supported);
+      glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &max_supported);
+      _GFX_CHECK_GL_ERROR();
 
-      GLint max_aniso = (GLint)desc->max_anistropy;
+      // TODO: When initializing limits, record max anisotropy amount and
+      // clamp to it here:
+      GLint aniso = min(max(1, (GLint)desc->max_anistropy), max_supported);
 
-      // TODO: When initializing limits, record max anisotropy amount and clamp
-      // to it here
-      // using:
-      //
-      // GLint gl_int;
-      // glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &gl_int);
-      // _sg.gl.max_anisotropy = gl_int;
-      //
-      // default gfx_max_aniso to 1
-
-      max_aniso = min(max_aniso, max_supported);
-
-      glSamplerParameteri(gl_sampler, GL_TEXTURE_MAX_ANISOTROPY_EXT, max_aniso);
+      glSamplerParameteri(gl_sampler, GL_TEXTURE_MAX_ANISOTROPY, aniso);
       _GFX_CHECK_GL_ERROR();
     }
 
@@ -2419,12 +2505,13 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (shader->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
-        continue; // Do nothing with attributes that are not found in the shader
+        continue; // Do nothing with attributes that are not found in the
+                  // shader
 
       // TODO:
       // Should the index be "i" or should it be cached somehow?
-      // How does this affect the vertex attribute orderer differences in shader
-      // and pipeline creation?
+      // How does this affect the vertex attribute orderer differences in
+      // shader and pipeline creation?
 
       GLuint index          = i;
       GLint size            = pipeline->attributes[i].size;

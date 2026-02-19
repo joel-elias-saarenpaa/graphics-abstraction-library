@@ -573,7 +573,7 @@ int main(void) {
       },
   });
 
-  const int num_example_scene_models = 1;
+  const int num_example_scene_models = 2;
   model_t *example_scene_models[]    = {
     assimp_import_model("assets/sponza/sponza.gltf"),
     assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx"),
@@ -587,6 +587,7 @@ int main(void) {
     .mipmap_filter = GFX_FILTER_LINEAR,
     .wrap_u        = GFX_WRAP_REPEAT,
     .wrap_v        = GFX_WRAP_REPEAT,
+    .max_anistropy = 16,
   });
 
   gfx_model_t example_scene_gfx_models[num_example_scene_models];
