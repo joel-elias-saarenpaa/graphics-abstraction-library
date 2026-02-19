@@ -1,8 +1,10 @@
 #ifndef GFX_H_
 #define GFX_H_
 
-#define GFX_FILENAME                                                           \
-  (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
+#ifndef GFX_FILENAME
+  #define GFX_FILENAME                                                         \
+    (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
+#endif
 
 #ifndef GFX_ASSERT
   #include <stdio.h>
@@ -101,6 +103,16 @@ typedef enum _gfx_image_type {
   GFX_IMAGETYPE_ARRAY,
 } gfx_image_type;
 
+typedef enum _gfx_view_type {
+  GFX_VIEWTYPE_INVALID,
+  GFX_VIEWTYPE_STORAGEBUFFER,
+  GFX_VIEWTYPE_STORAGEIMAGE,
+  GFX_VIEWTYPE_TEXTURE,
+  GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  GFX_VIEWTYPE_RESOLVE_ATTACHMENT,
+  GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT,
+} gfx_view_type;
+
 typedef enum _gfx_face_winding {
   GFX_FACEWIND_INVALID,
   GFX_FACEWIND_CCW,
@@ -130,6 +142,7 @@ typedef enum _gfx_compare_func {
 // color target state
 
 typedef struct _gfx_depth {
+  bool is_test;
   bool is_write;
   gfx_pixel_format pixel_format;
   gfx_compare_func compare_func;
@@ -332,7 +345,7 @@ typedef struct _gfx_uniforms {
 
 typedef struct _gfx_attachments {
   gfx_view colors[GFX_MAX_COLOR_ATTACHMENTS];
-  // gfx_view resolves[GFX_MAX_COLOR_ATTACHMENTS];
+  gfx_view resolves[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_view depth_stencil;
 
 } gfx_attachments;
@@ -341,7 +354,6 @@ typedef struct _gfx_pass {
   bool is_compute;
   int width;
   int height;
-  int sample_count;
   gfx_pixel_format color_format;
   gfx_pixel_format depth_format;
   gfx_attachments attachments;
@@ -388,6 +400,9 @@ typedef struct _gfx_pipeline_desc {
   gfx_color_target_state colors[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_depth depth;
   gfx_cull cull;
+  bool alpa_to_coverage;
+  bool sample_shading;
+  float min_sample_shading;
 } gfx_pipeline_desc;
 
 typedef struct _gfx_image_desc {
@@ -402,6 +417,7 @@ typedef struct _gfx_image_desc {
 
 typedef struct _gfx_image_view_desc {
   gfx_image image;
+  gfx_view_type type;
 } gfx_image_view_desc;
 
 typedef struct _gfx_sampler_desc {
@@ -425,8 +441,7 @@ typedef struct _gfx_sampler_desc {
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
 gfx_image gfx_make_image(const gfx_image_desc *desc);
-gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc);
-gfx_view gfx_make_color_view(const gfx_image_view_desc *desc);
+gfx_view gfx_make_view(const gfx_image_view_desc *desc);
 gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc);
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
 gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc);
@@ -816,7 +831,7 @@ typedef struct _gfx_gl_tex_view_t {
   gfx_image image_ref;
   GLuint gl_tex_view;
   // GLuint gl_msaa_render_buffer;
-  // GLuint gl_msaa_resolve_buffer;
+  GLuint gl_msaa_resolve_buffer;
 } _gfx_gl_tex_view_t;
 typedef _gfx_gl_tex_view_t _gfx_tex_view_t;
 
@@ -884,7 +899,11 @@ typedef struct _gfx_gl_pipeline_t {
   gfx_blend gl_blend[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_depth depth;
   gfx_cull cull;
+  bool alpa_to_coverage;
+  bool sample_shading;
+  float min_sample_shading;
 } _gfx_gl_pipeline_t;
+
 typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
 
 typedef struct _gfx_gl_state_t {
@@ -897,8 +916,8 @@ typedef struct _gfx_gl_state_t {
   _gfx_mem_pool_t pool_pipelines;
 
   // OpenGL state
-  GLuint vao;         // global mutated vertex-array-object
-  GLuint framebuffer; // global mutated framebuffer
+  GLuint gl_vao;         // global mutated vertex-array-object
+  GLuint gl_framebuffer; // global mutated framebuffer
   gfx_face_winding wind;
   gfx_cull cull;
   gfx_depth depth;
@@ -981,7 +1000,7 @@ int gfx_pixel_format_channels(gfx_pixel_format fmt) {
   // API type to backend type helpers
 
   #ifdef GFX_OPENGL_CORE
-static GLenum _gfx_image_type_to_gl_target(int image_type, int is_msaa) {
+static GLenum _gfx_image_type_to_gl_target(int image_type, bool is_msaa) {
   if (is_msaa) {
     switch (image_type) {
     case GFX_IMAGETYPE_2D:
@@ -1271,7 +1290,6 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     GLuint gl_tex = 0;
     glGenTextures(1, &gl_tex);
     _GFX_CHECK_GL_ERROR();
-
     GFX_ASSERT(gl_tex != 0);
 
     glBindTexture(target, gl_tex);
@@ -1280,34 +1298,48 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
     GLenum internalformat =
       _gfx_pixel_format_to_gl_internalformat(desc->pixel_format);
     GFX_ASSERT(internalformat != 0);
-
     GLenum format = _gfx_pixel_format_to_gl_format(desc->pixel_format);
     GFX_ASSERT(format != 0);
     GLenum type = _gfx_pixel_format_to_gl_type(desc->pixel_format);
     GFX_ASSERT(type != 0);
 
-    const int channels = gfx_pixel_format_channels(desc->pixel_format);
-    GFX_ASSERT(channels != 0);
+    // const int channels = gfx_pixel_format_channels(desc->pixel_format);
+    // GFX_ASSERT(channels != 0);
 
     const int num_slices = desc->image_type == GFX_IMAGETYPE_CUBE ? 6 : 1;
 
     int max_dim  = desc->width > desc->height ? desc->width : desc->height;
     int num_mips = 1 + (int)floor(log2((double)max_dim));
 
-    const GLsizei image_width  = desc->width;
-    const GLsizei image_height = desc->height;
-    const GLsizei image_depth  = num_slices;
+    const GLsizei image_w     = desc->width;
+    const GLsizei image_h     = desc->height;
+    const GLsizei image_depth = num_slices;
 
     // Allocating immutable image storage for deterministic behavior across the
     // API, this is how the API works elsewhere (immutable pipelines etc.)
+
+    // MSAA works only for array textures, not 3D textures
+
     if (is_msaa) {
-      // TODO: Add MSAA support
-
-      // MSAA works only for array textures, not 3D textures
-      // switch(...)
-      // glTexStorage3DMultisample(...);
+      GFX_ASSERT(desc->sample_count > 1);
+      GLboolean fixedsamplelocations = GL_TRUE;
+      switch (desc->image_type) {
+      case GFX_IMAGETYPE_2D:
+      case GFX_IMAGETYPE_CUBE: {
+        glTexStorage2DMultisample(target, desc->sample_count, internalformat,
+          image_w, image_h, fixedsamplelocations);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      }
+      case GFX_IMAGETYPE_3D:
+      case GFX_IMAGETYPE_ARRAY: {
+        glTexStorage3DMultisample(target, desc->sample_count, internalformat,
+          image_w, image_h, image_depth, fixedsamplelocations);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      }
+      }
     } else {
-
       switch (desc->image_type) {
       case GFX_IMAGETYPE_2D:
       case GFX_IMAGETYPE_CUBE: {
@@ -1315,8 +1347,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
         // texture in OpenGL, "glTexStorage2D" allocates
         // all 6 automatically if target is
         // GL_TEXTURE_CUBE_MAP
-        glTexStorage2D(
-          target, num_mips, internalformat, image_width, image_height);
+        glTexStorage2D(target, num_mips, internalformat, image_w, image_h);
         _GFX_CHECK_GL_ERROR();
 
         break;
@@ -1324,13 +1355,15 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       case GFX_IMAGETYPE_3D:
       case GFX_IMAGETYPE_ARRAY: {
         // Arrays are width * height * num_layers
-        glTexStorage3D(target, num_mips, internalformat, image_width,
-          image_height, image_depth);
+        glTexStorage3D(
+          target, num_mips, internalformat, image_w, image_h, image_depth);
         _GFX_CHECK_GL_ERROR();
         break;
       }
       }
+    }
 
+    if (!is_msaa) {
       switch (desc->image_type) {
       case GFX_IMAGETYPE_2D: {
         glTexSubImage2D(
@@ -1362,64 +1395,6 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       glGenerateMipmap(target);
     }
 
-    // const GLvoid *data = (GLvoid *)desc->data;
-    // GFX_ASSERT(data);
-
-    // for (GLint mip_level_i = 0; mip_level_i < num_mips; mip_level_i++) {
-    //
-    //   // TODO: Handle texture compression
-    //   GLint xoffset = 0;
-    //   GLint yoffset = 0;
-    //   GLint zoffset = 0;
-    //
-    //   const int mip_w     = max(desc->width >> mip_level_i, 1);
-    //   const int mip_h     = max(desc->height >> mip_level_i, 1);
-    //   const int mip_depth = (desc->image_type == GFX_IMAGETYPE_3D)
-    //                           ? max(num_slices, mip_level_i)
-    //                           : num_slices;
-    //
-    //   GLvoid *mipdata = mipmaps[mip_level_i];
-    //
-    //   if (is_msaa) {
-    //     // TODO
-    //   } else {
-    //     switch (desc->image_type) {
-    //     case GFX_IMAGETYPE_2D: {
-    //       glTexSubImage2D(target, mip_level_i, xoffset, yoffset, mip_w,
-    //       mip_h,
-    //         format, type, mipdata);
-    //       _GFX_CHECK_GL_ERROR();
-    //       break;
-    //     }
-    //     case GFX_IMAGETYPE_CUBE: {
-    //       const size_t face_size =
-    //         (size_t)mip_w * mip_h *
-    //         _gfx_bytes_per_pixel(desc->pixel_format);
-    //       for (int i = 0; i < 6; i++) {
-    //         const GLenum gl_cubeface_target =
-    //           GL_TEXTURE_CUBE_MAP_POSITIVE_X + i;
-    //         const GLvoid *face_data = (const uint8_t *)mipdata + i *
-    //         face_size; glTexSubImage2D(gl_cubeface_target, mip_level_i,
-    //         xoffset, yoffset,
-    //           mip_w, mip_h, format, type, face_data);
-    //         _GFX_CHECK_GL_ERROR();
-    //       }
-    //       break;
-    //     }
-    //     case GFX_IMAGETYPE_3D:
-    //     case GFX_IMAGETYPE_ARRAY:
-    //       glTexSubImage3D(target, mip_level_i, xoffset, yoffset, zoffset,
-    //       mip_w,
-    //         mip_h, mip_depth, format, type, mipdata);
-    //       _GFX_CHECK_GL_ERROR();
-    //       break;
-    //     }
-    //   }
-    //
-    //   free(mipdata);
-    // }
-    // free(mipmaps);
-
     glBindTexture(target, 0);
     _GFX_CHECK_GL_ERROR();
 
@@ -1443,7 +1418,43 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
   return (gfx_image){.id = id};
 }
 
-gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
+void _gfx_gl_attach_texture(const _gfx_image_t *image, GLenum gl_attachment) {
+
+  const int mip_level     = 0; // TODO
+  const int layer         = 0; // TODO
+  const GLuint gl_target  = image->gl_target;
+  const GLuint gl_texture = image->gl_texture;
+
+  GFX_ASSERT(image->width > 0);
+  GFX_ASSERT(image->height > 0);
+  GFX_ASSERT(gl_texture != 0);
+
+  GFX_ASSERT(glIsTexture(gl_texture)); // texture exists
+  GFX_ASSERT(mip_level >= 0);          // mip must be >= 0
+                                       //
+  switch (image->image_type) {
+  case GFX_IMAGETYPE_2D: {
+    glFramebufferTexture2D(
+      GL_FRAMEBUFFER, gl_attachment, gl_target, gl_texture, mip_level);
+    _GFX_CHECK_GL_ERROR();
+    break;
+  }
+  case GFX_IMAGETYPE_CUBE: {
+    glFramebufferTexture2D(GL_FRAMEBUFFER, gl_attachment,
+      _gfx_gl_cubeface_target(layer), gl_texture, mip_level);
+    break;
+  }
+  default: {
+    // TODO (layer is not initialized)
+    glFramebufferTextureLayer(
+      GL_FRAMEBUFFER, gl_attachment, gl_texture, mip_level, layer);
+    _GFX_CHECK_GL_ERROR();
+    break;
+  }
+  }
+}
+
+gfx_view gfx_make_view(const gfx_image_view_desc *desc) {
   (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
 
@@ -1452,75 +1463,81 @@ gfx_view gfx_make_texture_view(const gfx_image_view_desc *desc) {
 
     _gfx_tex_view_t *view =
       (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, id);
+    GFX_ASSERT(view);
 
     _gfx_image_t *img =
       (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, desc->image.id);
+    GFX_ASSERT(img);
 
-    GLuint gl_tex_view = 0;
-    glGenTextures(1, &gl_tex_view);
-    _GFX_CHECK_GL_ERROR();
-    GFX_ASSERT(gl_tex_view != 0);
+    GFX_ASSERT(desc->type != GFX_VIEWTYPE_INVALID);
 
-    GLenum internalformat =
-      _gfx_pixel_format_to_gl_internalformat(img->pixel_format);
-    GFX_ASSERT(internalformat != 0);
-
-    // https://wikis.khronos.org/opengl/GLAPI/glTextureView
-
-    GLenum target      = img->gl_target;
-    GLuint origtexture = img->gl_texture;
-
-    // TODO: Implement proper values and mip-mapping, 1 is used for a
-    // placeholder for textures that dont have mip-maps
-
-    // Specifies lowest level of detail of the view.
-    GLuint minlevel = 0;
-    // Specifies the number of levels of detail to include in the view.
-    GLuint numlevels = img->num_mips;
-    // Specifies the index of the first layer to include in the view.
-    GLuint minlayer = 0;
-    // Specifies the number of layers to include in the view.
-    GLuint numlayers = img->num_slices;
-
-    glTextureView(gl_tex_view, target, origtexture, internalformat, minlevel,
-      numlevels, minlayer, numlayers);
-    _GFX_CHECK_GL_ERROR();
-
-    view->gl_tex_view = gl_tex_view;
+    view->gl_tex_view = 0;
     view->image_ref   = desc->image;
 
-  #elif defined(GFX_VULKAN)
-        // TODO
-  #endif
-  }
-  return (gfx_view){.id = id};
-}
+    if (desc->type == GFX_VIEWTYPE_TEXTURE) {
+      GLuint gl_tex_view = 0;
+      glGenTextures(1, &gl_tex_view);
+      _GFX_CHECK_GL_ERROR();
+      GFX_ASSERT(gl_tex_view != 0);
+      view->gl_tex_view = gl_tex_view;
 
-gfx_view gfx_make_color_view(const gfx_image_view_desc *desc) {
-  (void)desc;
-  uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
+      GLenum internalformat =
+        _gfx_pixel_format_to_gl_internalformat(img->pixel_format);
+      GFX_ASSERT(internalformat != 0);
 
-  if (id != GFX_INVALID_ID) {
-  #if defined(GFX_OPENGL_CORE)
+      // https://wikis.khronos.org/opengl/GLAPI/glTextureView
 
-    _gfx_image_t *img =
-      (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, desc->image.id);
+      GLenum target      = img->gl_target;
+      GLuint origtexture = img->gl_texture;
 
-    const bool msaa = img->sample_count > 1;
-    if (msaa) {
-      // GLuint msaa_render_buffer = 0;
-      // glGenRenderbuffers(1, &view->gl.msaa_render_buffer);
-      // glBindRenderbuffer(GL_RENDERBUFFER, view->gl.msaa_render_buffer);
-      // glRenderbufferStorageMultisample(GL_RENDERBUFFER,
-      // img->cmn.sample_count,
-      //   gl_internal_format, img->cmn.width, img->cmn.height);
+      // Specifies lowest level of detail of the view.
+      GLuint minlevel = 0;
+      // Specifies the number of levels of detail to include in the view.
+      GLuint numlevels = img->num_mips;
+      // Specifies the index of the first layer to include in the view.
+      GLuint minlayer = 0;
+      // Specifies the number of layers to include in the view.
+      GLuint numlayers = img->num_slices;
+
+      glTextureView(gl_tex_view, target, origtexture, internalformat, minlevel,
+        numlevels, minlayer, numlayers);
+      _GFX_CHECK_GL_ERROR();
+
+    } else if (desc->type == GFX_VIEWTYPE_COLOR_ATTACHMENT ||
+               desc->type == GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT) {
+      // TODO:
+      // create MSAA render buffer if MSAA textures are not supported
+    } else if (desc->type == GFX_VIEWTYPE_RESOLVE_ATTACHMENT) {
+      // Store current framebuffer binding (restored at end of block)
+      GLuint gl_orig_fb;
+      glGetIntegerv(GL_FRAMEBUFFER_BINDING, (GLint *)&gl_orig_fb);
+      _GFX_CHECK_GL_ERROR();
+
+      // Create MSAA resolve framebuffer
+      glGenFramebuffers(1, &view->gl_msaa_resolve_buffer);
+      _GFX_CHECK_GL_ERROR();
+      glBindFramebuffer(GL_FRAMEBUFFER, view->gl_msaa_resolve_buffer);
+      _GFX_CHECK_GL_ERROR();
+
+      GFX_ASSERT(img->sample_count == 1);
+      _gfx_gl_attach_texture(img, GL_COLOR_ATTACHMENT0);
+
+      // Setup color attachments for the framebuffer
+      static const GLenum gl_draw_buf = GL_COLOR_ATTACHMENT0;
+      glDrawBuffers(1, &gl_draw_buf);
+      _GFX_CHECK_GL_ERROR();
+
+      _GFX_CHECK_GL_FRAMEBUFFER();
+
+      // Bind original framebuffer
+      glBindFramebuffer(GL_FRAMEBUFFER, gl_orig_fb);
+      _GFX_CHECK_GL_ERROR();
     }
 
   #elif defined(GFX_VULKAN)
         // TODO
   #endif
   }
-
   return (gfx_view){.id = id};
 }
 
@@ -1912,8 +1929,11 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, id);
     *pipeline = (_gfx_pipeline_t){0};
 
-    pipeline->shader     = desc->shader;
-    pipeline->is_compute = desc->is_compute;
+    pipeline->shader             = desc->shader;
+    pipeline->is_compute         = desc->is_compute;
+    pipeline->alpa_to_coverage   = desc->alpa_to_coverage;
+    pipeline->sample_shading     = desc->sample_shading;
+    pipeline->min_sample_shading = desc->min_sample_shading;
 
     if (!desc->is_compute) {
       // primitive type
@@ -2090,136 +2110,160 @@ void gfx_begin_pass(const gfx_pass *pass) {
   #if defined(GFX_OPENGL_CORE)
 
   if (pass->is_compute) {
-    // Dont read or write to framebuffers nor worry about viewports if
-    // just computing
+    // Early out for compute passes
     return;
   }
 
-  // If color or resolve attachments are found, we should write to them
-  bool is_backbuffer_pass = false;
+  bool has_color = false;
   for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
-    if (pass->attachments.colors->id != GFX_INVALID_ID) {
-      is_backbuffer_pass = true;
+    if (pass->attachments.colors[i].id != GFX_INVALID_ID) {
+      has_color = true;
+      break;
     }
   }
+  const bool has_depth = (pass->attachments.depth_stencil.id != GFX_INVALID_ID);
+  const bool is_offscreen = has_color || has_depth;
 
-  if (is_backbuffer_pass) { // Write to offscreen attachments
-    // Attach views to global framebuffer object (not default framebuffer)
-    glBindFramebuffer(GL_FRAMEBUFFER, _gfx.framebuffer);
+  // glEnable(GL_LINE_SMOOTH);
+  // _GFX_CHECK_GL_ERROR();
+
+  if (is_offscreen) {
+    // Tells OpenGL to automatically convert linear shader output to sRGB when
+    // writing to an sRGB framebuffer
+    glEnable(GL_FRAMEBUFFER_SRGB);
     _GFX_CHECK_GL_ERROR();
 
-    // TODO renderbuffers?
+    // Bind global offscreen framebuffer
+    glBindFramebuffer(GL_FRAMEBUFFER, _gfx.gl_framebuffer);
+    _GFX_CHECK_GL_ERROR();
 
+    // Attach color attachments
     for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
-      const GLenum gl_attachment = (GLenum)(GL_COLOR_ATTACHMENT0 + i);
-
-      // Attach color views
-      // These views must be in a color-renderable format and all compressed
-      // image formats are not color-renderable and cannot be attached to the
-      // framebuffer: https://wikis.khronos.org/opengl/Framebuffer_Object
+      const GLenum gl_att = GL_COLOR_ATTACHMENT0 + i;
       if (pass->attachments.colors[i].id != GFX_INVALID_ID) {
-        _gfx_tex_view_t *color_view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+        _gfx_tex_view_t *view = (_gfx_tex_view_t *)_gfx_pool_ptr(
           &_gfx.pool_views, pass->attachments.colors[i].id);
+        GFX_ASSERT(view);
+        _gfx_image_t *img =
+          (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, view->image_ref.id);
+        GFX_ASSERT(img);
 
-        _gfx_image_t *color_image = (_gfx_image_t *)_gfx_pool_ptr(
-          &_gfx.pool_images, color_view->image_ref.id);
-
-        // TODO check for MSAA render buffer, then do this:
-        // glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_attachment,
-        //   GL_RENDERBUFFER, view->gl.msaa_render_buffer);
-
-        const int mip_level     = 0; // TODO
-        const int layer         = 0; // TODO
-        const GLuint gl_target  = color_image->gl_target;
-        const GLuint gl_texture = color_image->gl_texture;
-
-        GFX_ASSERT(color_image->width > 0);
-        GFX_ASSERT(color_image->height > 0);
-
-        GFX_ASSERT(gl_texture != 0);
-        GFX_ASSERT(gl_attachment >= GL_COLOR_ATTACHMENT0 &&
-                   gl_attachment <= GL_COLOR_ATTACHMENT31);
-
-        GFX_ASSERT(glIsTexture(gl_texture)); // texture exists
-        GFX_ASSERT(mip_level >= 0);          // mip must be >= 0
-
-        switch (color_image->image_type) {
-        case GFX_IMAGETYPE_2D: {
-          GFX_ASSERT(gl_target == GL_TEXTURE_2D ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_X ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_X ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_Y ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_Y ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_POSITIVE_Z ||
-                     gl_target == GL_TEXTURE_CUBE_MAP_NEGATIVE_Z);
-
-          glFramebufferTexture2D(
-            GL_FRAMEBUFFER, gl_attachment, gl_target, gl_texture, mip_level);
-          _GFX_CHECK_GL_ERROR();
-
-          break;
-        }
-        case GFX_IMAGETYPE_CUBE: {
-          // TODO (implement _gfx_gl_cubeface_target() )
-          // glFramebufferTexture2D(GL_FRAMEBUFFER, gl_attachment,
-          //   _gfx_gl_cubeface_target(layer), gl_texture, mip_level);
-          break;
-        }
-        default: {
-          // TODO (layer is not initialized)
-          glFramebufferTextureLayer(
-            GL_FRAMEBUFFER, gl_attachment, gl_texture, mip_level, layer);
-          _GFX_CHECK_GL_ERROR();
-          break;
-        }
-        }
-
-        // Detach unused color views explicitly
+        // TODO: Implement if MSAA textures are not supported
+        // Attach MSAA renderbuffer if it exists
+        // if (view->gl_msaa_resolve_buffer != 0) {
+        //   glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_att, GL_RENDERBUFFER,
+        //     view->gl_msaa_render_buffer);
+        //   _GFX_CHECK_GL_ERROR();
+        // } else {
+        //   _gfx_attach_texture(img, gl_att);
+        // }
+        _gfx_gl_attach_texture(img, gl_att);
       } else {
-
-        // TODO: when implementing renderbuffers, clear unused with this:
-        // glFramebufferRenderbuffer(
-        //   GL_FRAMEBUFFER, gl_attachment, GL_RENDERBUFFER, 0);
-        // _GFX_CHECK_GL_ERROR();
-
-        glFramebufferTexture2D(
-          GL_FRAMEBUFFER, gl_attachment, GL_TEXTURE_2D, 0, 0);
+        // Detach unused attachments
+        // glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_att, GL_RENDERBUFFER,
+        // 0); _GFX_CHECK_GL_ERROR();
+        glFramebufferTexture2D(GL_FRAMEBUFFER, gl_att, GL_TEXTURE_2D, 0, 0);
         _GFX_CHECK_GL_ERROR();
       }
+      _GFX_CHECK_GL_ERROR();
     }
 
-  } else { // If not backbuffer pass
-    // Write to global framebuffer "swapchain"
+    // Attach depth-stencil
+    if (has_depth) {
+      _gfx_tex_view_t *view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+        &_gfx.pool_views, pass->attachments.depth_stencil.id);
+      _gfx_image_t *img =
+        (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, view->image_ref.id);
+
+      GLenum gl_att = 0;
+      switch (img->pixel_format) {
+      case GFX_PIXELFORMAT_DEPTH:
+        gl_att = GL_DEPTH_ATTACHMENT;
+        break;
+      case GFX_PIXELFORMAT_DEPTH_STENCIL:
+        gl_att = GL_DEPTH_STENCIL_ATTACHMENT;
+        break;
+      default:
+        break;
+      }
+      GFX_ASSERT(gl_att != 0);
+
+      // TODO: Implement if MSAA textures are not supported
+      // if (view->gl_msaa_resolve_buffer != 0) {
+      //   glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_att, GL_RENDERBUFFER,
+      //     view->gl_msaa_render_buffer);
+      //   _GFX_CHECK_GL_ERROR();
+      // } else {
+      //   _gfx_attach_texture(img, gl_att);
+      // }
+
+      _gfx_gl_attach_texture(img, gl_att);
+    } else {
+      // Detach unused depth-stencil
+      // glFramebufferRenderbuffer(
+      //   GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+      // _GFX_CHECK_GL_ERROR();
+      glFramebufferTexture2D(
+        GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+      _GFX_CHECK_GL_ERROR();
+    }
+
+    // Set draw buffers
+    GLenum draw_buffers[GFX_MAX_COLOR_ATTACHMENTS];
+    int num_draw_buffers = 0;
+    for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+      if (pass->attachments.colors[i].id != GFX_INVALID_ID) {
+        draw_buffers[num_draw_buffers++] = GL_COLOR_ATTACHMENT0 + i;
+      }
+    }
+    if (num_draw_buffers > 0) {
+      glDrawBuffers(num_draw_buffers, draw_buffers);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glDrawBuffer(GL_NONE);
+      _GFX_CHECK_GL_ERROR();
+    }
+
+  } else {
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    _GFX_CHECK_GL_ERROR();
+
+    // Swapchain pass
     glBindFramebuffer(GL_FRAMEBUFFER, pass->swapchain.opengl.framebuffer);
     _GFX_CHECK_GL_ERROR();
   }
 
   _GFX_CHECK_GL_FRAMEBUFFER();
 
+  // Set viewport and scissor
   glViewport(0, 0, pass->width, pass->height);
   _GFX_CHECK_GL_ERROR();
   glScissor(0, 0, pass->width, pass->height);
   _GFX_CHECK_GL_ERROR();
 
+  // Determine clear bits
   GLbitfield clear_bits = 0;
-
   if (pass->color_format != GFX_PIXELFORMAT_NONE &&
       pass->color_format != GFX_PIXELFORMAT_DEPTH &&
       pass->color_format != GFX_PIXELFORMAT_DEPTH_STENCIL) {
-    clear_bits = GL_COLOR_BUFFER_BIT;
+    clear_bits |= GL_COLOR_BUFFER_BIT;
   }
-
   if (pass->depth_format == GFX_PIXELFORMAT_DEPTH) {
     clear_bits |= GL_DEPTH_BUFFER_BIT;
   } else if (pass->depth_format == GFX_PIXELFORMAT_DEPTH_STENCIL) {
-    clear_bits |= GL_DEPTH_BUFFER_BIT;
-    clear_bits |= GL_STENCIL_BUFFER_BIT;
+    clear_bits |= GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
   }
 
-  glClear(clear_bits);
+  // TODO: Figure out why this needs to exist here:
+  glDepthMask(GL_TRUE);
+  _GFX_CHECK_GL_ERROR();
+  glDepthFunc(GL_ALWAYS);
   _GFX_CHECK_GL_ERROR();
 
-      // TODO: clear color
+  if (clear_bits != 0) {
+    glClear(clear_bits);
+    _GFX_CHECK_GL_ERROR();
+  }
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -2233,7 +2277,52 @@ void gfx_end_pass(const gfx_pass *pass) {
 
   _GFX_CHECK_GL_ERROR(); // Debug for missing _GFX_CHECK_GL_ERROR() calls
 
-      // resolve multipass render targets
+  // Resolve multipass render targets
+  bool fb_read_bound = false;
+  bool fb_draw_bound = false;
+  for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+    const gfx_view *color_view_handle = &pass->attachments.colors[i];
+    if (color_view_handle->id == GFX_INVALID_ID) {
+      continue;
+    }
+    const gfx_view *resolve_view_handle = &pass->attachments.resolves[i];
+    if (resolve_view_handle->id == GFX_INVALID_ID) {
+      continue;
+    }
+
+    if (!fb_read_bound) {
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, _gfx.gl_framebuffer);
+      _GFX_CHECK_GL_ERROR();
+      fb_read_bound = true;
+    }
+
+    const _gfx_tex_view_t *resolve_view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+      &_gfx.pool_views, resolve_view_handle->id);
+    GFX_ASSERT(resolve_view);
+    GFX_ASSERT(resolve_view->image_ref.id != GFX_INVALID_ID);
+
+    const _gfx_image_t *resolve_image = (_gfx_image_t *)_gfx_pool_ptr(
+      &_gfx.pool_images, resolve_view->image_ref.id);
+    GFX_ASSERT(resolve_image);
+
+    const int w = resolve_image->width;
+    const int h = resolve_image->height;
+    GFX_ASSERT(w > 0);
+    GFX_ASSERT(h > 0);
+    GFX_ASSERT(resolve_view->gl_msaa_resolve_buffer != 0);
+
+    glBindFramebuffer(
+      GL_DRAW_FRAMEBUFFER, resolve_view->gl_msaa_resolve_buffer);
+    _GFX_CHECK_GL_ERROR();
+
+    glReadBuffer((GLenum)(GL_COLOR_ATTACHMENT0 + i));
+    _GFX_CHECK_GL_ERROR();
+
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    _GFX_CHECK_GL_ERROR();
+    fb_draw_bound = true;
+  }
+  (void)fb_draw_bound;
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -2328,17 +2417,46 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
   if (!pipeline->is_compute) {
 
     // Set depth
-    if (pipeline->depth.is_write) {
+    if (pipeline->depth.is_test) {
       glEnable(GL_DEPTH_TEST);
       _GFX_CHECK_GL_ERROR();
     } else {
       glDisable(GL_DEPTH_TEST);
+      _GFX_CHECK_GL_ERROR();
     }
+
     GLenum gl_depth_func = _gfx_gl_compare_func(pipeline->depth.compare_func);
+    GFX_ASSERT(gl_depth_func != 0);
+    if (gl_depth_func == 0)
+      gl_depth_func = GL_LESS;
+
     glDepthFunc(gl_depth_func);
     _GFX_CHECK_GL_ERROR();
-    glDepthMask(pipeline->depth.is_write);
+
+    glDepthMask(pipeline->depth.is_write ? GL_TRUE : GL_FALSE);
     _GFX_CHECK_GL_ERROR();
+
+    if (pipeline->alpa_to_coverage) {
+      glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+      _GFX_CHECK_GL_ERROR();
+    }
+
+    if (pipeline->sample_shading) {
+      // 0.0  = Default behavior, shader runs once per pixel
+      // 0.25 = 1 / 4 of 4 = 1, same as 0.0 effectively
+      // 0.5  = 2 unique shades, shared across 4 samples
+      // 1.0  = Full per - sample shading, max quality
+      glEnable(GL_SAMPLE_SHADING);
+      _GFX_CHECK_GL_ERROR();
+      glMinSampleShading(pipeline->min_sample_shading);
+      _GFX_CHECK_GL_ERROR();
+    } else {
+      glDisable(GL_SAMPLE_SHADING);
+      _GFX_CHECK_GL_ERROR();
+    }
 
     // TODO: Implement depth bias etc.
 
@@ -2458,6 +2576,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
     const gfx_view view_handle       = binds->views[view_slot];
     const gfx_sampler sampler_handle = binds->samplers[sampler_slot];
+
     if (view_handle.id == GFX_INVALID_ID ||
         sampler_handle.id == GFX_INVALID_ID) {
       // TODO: Enforce valid views and samplers
@@ -2466,14 +2585,18 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
     _gfx_tex_view_t *tex_view =
       (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, view_handle.id);
+    GFX_ASSERT(tex_view);
     _gfx_image_t *image =
       (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, tex_view->image_ref.id);
+    GFX_ASSERT(image);
     _gfx_sampler_t *sampler =
       (_gfx_sampler_t *)_gfx_pool_ptr(&_gfx.pool_samplers, sampler_handle.id);
+    GFX_ASSERT(sampler);
 
     GLuint gl_texture = tex_view->gl_tex_view;
     GLenum gl_target  = image->gl_target;
     glActiveTexture(GL_TEXTURE0 + gl_tex_slot);
+    _GFX_CHECK_GL_ERROR();
     glBindTexture(gl_target, gl_texture);
     _GFX_CHECK_GL_ERROR();
 
@@ -2724,12 +2847,12 @@ void _gfx_init_backend(const gfx_config *cfg) {
 
   _GFX_CHECK_GL_ERROR();
 
-  glGenVertexArrays(1, &_gfx.vao); // global mutable vertex array object
+  glGenVertexArrays(1, &_gfx.gl_vao); // global mutable vertex array object
   _GFX_CHECK_GL_ERROR();
-  glBindVertexArray(_gfx.vao);
+  glBindVertexArray(_gfx.gl_vao);
   _GFX_CHECK_GL_ERROR();
 
-  glGenFramebuffers(1, &_gfx.framebuffer); // global mutable framebuffer
+  glGenFramebuffers(1, &_gfx.gl_framebuffer); // global mutable framebuffer
   _GFX_CHECK_GL_ERROR();
 
   glFrontFace(GL_CCW);
@@ -2852,9 +2975,9 @@ void _gfx_shut_backend(void) {
 
   #if defined(GFX_OPENGL_CORE)
 
-  glDeleteVertexArrays(1, &_gfx.vao);
+  glDeleteVertexArrays(1, &_gfx.gl_vao);
   _GFX_CHECK_GL_ERROR();
-  glDeleteFramebuffers(1, &_gfx.framebuffer);
+  glDeleteFramebuffers(1, &_gfx.gl_framebuffer);
   _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)

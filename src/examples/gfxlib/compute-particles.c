@@ -65,10 +65,12 @@ int main(void) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  const int window_w = 640;
-  const int window_h = 480;
+  GLFWwindow *window = NULL;
 
-  GLFWwindow *window = glfwCreateWindow(
+  // Windowed
+  const int window_w = 1600;
+  const int window_h = 900;
+  window             = glfwCreateWindow(
     window_w, window_h, "Compute-particles Example", NULL, NULL);
   if (!window) {
     glfwTerminate();
@@ -86,8 +88,6 @@ int main(void) {
   }
 
   glfwSwapInterval(1);
-
-  const int sample_count = 1;
 
   gfx_init(&(gfx_config){
     .env = {.opengl = {}},
@@ -184,11 +184,11 @@ int main(void) {
     .height       = 4,
     .image_type   = GFX_IMAGETYPE_2D,
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
-    .sample_count = sample_count,
   });
 
-  gfx_view grid_texture_view = gfx_make_texture_view(&(gfx_image_view_desc){
+  gfx_view grid_texture_view = gfx_make_view(&(gfx_image_view_desc){
     .image = grid_image,
+    .type  = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -452,7 +452,6 @@ void main() {
       .height       = h,
       .color_format = GFX_PIXELFORMAT_RGBA8,
       .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-      .sample_count = sample_count,
       .swapchain    = swapchain,
     };
     gfx_begin_pass(&geometry_pass);

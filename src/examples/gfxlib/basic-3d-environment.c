@@ -50,8 +50,6 @@ typedef struct {
   vec3_t bitangent;
   vec2_t texcoords0;
   vec4_t colors0;
-  //   vec3_t texcoords[AI_MAX_NUMBER_OF_TEXTURECOORDS];
-  //   vec4_t colors[AI_MAX_NUMBER_OF_COLOR_SETS];
 } vertex_t;
 
 typedef struct {
@@ -69,15 +67,21 @@ typedef struct {
   size_t num_indices;
 } mesh_range_t;
 
+typedef enum texture_type_t {
+  TEXTURE_TYPE_INVALID,
+  TEXTURE_TYPE_DIFFUSE,
+  TEXTURE_TYPE_NORMALS,
+} texture_type_t;
+
 typedef struct {
   unsigned char *pixels;
   unsigned int width;
   unsigned int height;
+  texture_type_t type;
 } texture_t;
 
 #define INVALID_TEXTURE_ID -1
 typedef struct {
-  // index to the local texture_pixels buffer in model_t
   int diffuse_idx;
   int normals_idx;
 } material_t;
@@ -94,7 +98,7 @@ typedef struct {
   unsigned int *indices;
   unsigned int num_indices;
 
-  texture_t *textures; // TODO: move textures somewhere better
+  texture_t *textures;
   unsigned int num_textures;
   material_t *materials;
   unsigned int num_materials;
@@ -280,7 +284,6 @@ int process_texture(model_t *model, const struct aiMaterial *ai_mat,
     get_texture_path(
       directory_path, tex_file_name_with_ext.data, tex_path, sizeof(tex_path));
 
-    // stbi_set_flip_vertically_on_load(1); // only for opengl!
     int width, height, channels;
     unsigned char *pixels = stbi_load(tex_path, &width, &height, &channels, 4);
 
@@ -295,6 +298,18 @@ int process_texture(model_t *model, const struct aiMaterial *ai_mat,
     texture->width       = width;
     texture->height      = height;
 
+    switch (type) {
+    case aiTextureType_DIFFUSE:
+      texture->type = TEXTURE_TYPE_DIFFUSE;
+      break;
+    case aiTextureType_NORMALS:
+      texture->type = TEXTURE_TYPE_NORMALS;
+      break;
+    default:
+      texture->type = TEXTURE_TYPE_INVALID;
+      break;
+    }
+
     if (texture->pixels) {
       memcpy(texture->pixels, pixels, size);
       model->num_textures++;
@@ -307,7 +322,6 @@ int process_texture(model_t *model, const struct aiMaterial *ai_mat,
     }
 
   } else {
-    // material->diffuse_idx = INVALID_TEXTURE_ID;
     return INVALID_TEXTURE_ID;
   }
 }
@@ -504,12 +518,10 @@ unsigned char *load_skybox_cubemap(
     return NULL;
   }
 
-  // Copy faces into contiguous buffer, flipping top (+Y) and bottom (-Y)
+  // Copy faces into contiguous buffer
   for (int i = 0; i < NUM_CUBE_FACES; i++) {
     unsigned char *src = faces[i];
-
     memcpy(cubemap_data + i * face_size, src, face_size);
-
     stbi_image_free(src);
   }
 
@@ -539,11 +551,37 @@ int main(void) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  const int window_w = 1600;
-  const int window_h = 900;
+  GLFWmonitor *monitor    = glfwGetPrimaryMonitor();
+  const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+  glfwWindowHint(GLFW_RED_BITS, mode->redBits);
+  glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
+  glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
+  glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
 
-  GLFWwindow *window =
-    glfwCreateWindow(window_w, window_h, "Basic 3D-environment", NULL, NULL);
+  GLFWwindow *window = NULL;
+
+  int window_w = 0;
+  int window_h = 0;
+
+  const int window_mode = 0;
+  switch (window_mode) {
+  case 0: {
+    // Windowed fullscreen
+    window_w = mode->width;
+    window_h = mode->height;
+    break;
+  }
+  case 1: {
+    // Windowed
+    window_w = 1600;
+    window_h = 900;
+    monitor  = NULL;
+    break;
+  }
+  }
+  window =
+    glfwCreateWindow(window_w, window_h, "Basic 3D-environment", monitor, NULL);
+
   if (!window) {
     glfwTerminate();
     exit(EXIT_FAILURE);
@@ -551,7 +589,7 @@ int main(void) {
   glfwSetKeyCallback(window, key_callback);
 
   glfwMakeContextCurrent(window);
-  glfwSwapInterval(0);
+  glfwSwapInterval(1);
   glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
   int version = gladLoadGL();
   if (version == 0) {
@@ -559,19 +597,7 @@ int main(void) {
     exit(EXIT_FAILURE);
   }
 
-  const int sample_count = 1;
-
-  gfx_init(&(gfx_config){
-    .env =
-      {
-        .opengl =
-          {
-            .color_format = GFX_PIXELFORMAT_RGBA8,
-            .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-            .sample_count = sample_count,
-          },
-      },
-  });
+  gfx_init(&(gfx_config){.env = {.opengl = {0}}});
 
   const int num_example_scene_models = 2;
   model_t *example_scene_models[]    = {
@@ -632,18 +658,32 @@ int main(void) {
       const void *data     = (void *)tex->pixels;
       const size_t size    = w * h * 4;
 
+      gfx_pixel_format pixel_format;
+
+      switch (tex->type) {
+      case TEXTURE_TYPE_INVALID:
+        pixel_format = GFX_PIXELFORMAT_RGBA8; // Default
+        break;
+      case TEXTURE_TYPE_DIFFUSE:
+        pixel_format = GFX_PIXELFORMAT_SRGB8A8; // Linearize
+        break;
+      case TEXTURE_TYPE_NORMALS:
+        pixel_format = GFX_PIXELFORMAT_RGBA8; // Already linear
+        break;
+      }
+
       gfx_image image = gfx_make_image(&(gfx_image_desc){
         .data         = data,
         .size         = size,
         .width        = w,
         .height       = h,
         .image_type   = GFX_IMAGETYPE_2D,
-        .pixel_format = GFX_PIXELFORMAT_RGBA8,
-        .sample_count = sample_count,
+        .pixel_format = pixel_format,
       });
 
-      gfx_view view = gfx_make_texture_view(&(gfx_image_view_desc){
+      gfx_view view = gfx_make_view(&(gfx_image_view_desc){
         .image = image,
+        .type  = GFX_VIEWTYPE_TEXTURE,
       });
 
       gfx_model->gfx_images[j] = image;
@@ -713,14 +753,16 @@ int main(void) {
             "   n = normalize(n * 2.0 - 1.0);\n"
             "\n"
             "   vec3 worldNormal = normalize(tbn * n);\n"
+            "   vec3 lightColor = vec3(2.0, 1.9, 1.7);\n"
             "   vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));\n"
             "   float ndotl = max(dot(worldNormal, lightDir), 0.0);\n"
-            "   ndotl = mix(0.25, 1.0, ndotl);\n"
             "\n"
             "   vec4 diffuseColor = texture(diffuse, texcoord) * color;\n"
             "   if (diffuseColor.a < 0.5) discard;\n"
             "\n"
-            "   FragColor = vec4(diffuseColor.rgb * ndotl, diffuseColor.a);\n"
+            "   vec3 ambient = diffuseColor.rgb * vec3(0.1, 0.14, 0.2);\n"
+            "   vec3 diffuse = diffuseColor.rgb * lightColor * ndotl;\n"
+            "   FragColor = vec4(ambient + diffuse, 1.0);\n"
             "}\n\0",
     .attributes =
       {
@@ -791,11 +833,13 @@ int main(void) {
             "{\n"
             "\n"
             "   vec3 worldNormal = normalize(normal);\n"
+            "   vec3 lightColor = vec3(2.0, 1.9, 1.7);\n"
             "   vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));\n"
             "   float ndotl = max(dot(worldNormal, lightDir), 0.0);\n"
-            "   ndotl = mix(0.25, 1.0, ndotl);\n"
             "\n"
-            "   FragColor = vec4(color.rgb * ndotl, 1.0);\n"
+            "   vec3 ambient = color.rgb * vec3(0.1, 0.14, 0.2);\n"
+            "   vec3 diffuse = color.rgb * lightColor * ndotl;\n"
+            "   FragColor = vec4(ambient + diffuse, 1.0);\n"
             "}\n\0",
     .attributes =
       {
@@ -834,11 +878,15 @@ int main(void) {
     .index     = GFX_INDEX_FORMAT_UINT32,
     .depth =
       {
+        .is_test      = true,
         .is_write     = true,
-        .pixel_format = GFX_PIXELFORMAT_DEPTH,
+        .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
         .compare_func = GFX_COMPARE_LEQUAL,
       },
-    .cull = GFX_CULL_BACK,
+    .cull               = GFX_CULL_BACK,
+    .alpa_to_coverage   = true,
+    .sample_shading     = true,
+    .min_sample_shading = 1.0f,
   });
 
   gfx_pipeline default_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
@@ -856,11 +904,15 @@ int main(void) {
     .index     = GFX_INDEX_FORMAT_UINT32,
     .depth =
       {
-        .pixel_format = GFX_PIXELFORMAT_DEPTH,
-        .compare_func = GFX_COMPARE_LEQUAL,
+        .is_test      = true,
         .is_write     = true,
+        .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+        .compare_func = GFX_COMPARE_LEQUAL,
       },
-    .cull = GFX_CULL_BACK,
+    .cull               = GFX_CULL_BACK,
+    .alpa_to_coverage   = true,
+    .sample_shading     = true,
+    .min_sample_shading = 1.0f,
   });
 
   // clang-format off
@@ -917,7 +969,7 @@ int main(void) {
   gfx_buffer skybox_ibuf = gfx_make_buf(&(gfx_buffer_desc){
     .data  = skybox_indices,
     .size  = sizeof(skybox_indices),
-    .type  = GFX_TYPE_VERTEX,
+    .type  = GFX_TYPE_INDEX,
     .usage = GFX_USAGE_STATIC,
   });
 
@@ -981,18 +1033,19 @@ int main(void) {
     skybox_paths, &skybox_w, &skybox_h, &skybox_pixels_size);
   assert(skybox_pixels_size > 0);
   gfx_image skybox_image = gfx_make_image(&(gfx_image_desc){
-    .data         = skybox_pixels_ptr,
-    .size         = skybox_pixels_size,
-    .width        = skybox_w,
-    .height       = skybox_h,
-    .image_type   = GFX_IMAGETYPE_CUBE,
-    .pixel_format = GFX_PIXELFORMAT_RGBA8,
-    .sample_count = sample_count,
+    .data       = skybox_pixels_ptr,
+    .size       = skybox_pixels_size,
+    .width      = skybox_w,
+    .height     = skybox_h,
+    .image_type = GFX_IMAGETYPE_CUBE,
+    .pixel_format =
+      GFX_PIXELFORMAT_SRGB8A8, // Linearize diffuse skybox textures
   });
   free(skybox_pixels_ptr);
 
-  gfx_view skybox_view = gfx_make_texture_view(&(gfx_image_view_desc){
+  gfx_view skybox_view = gfx_make_view(&(gfx_image_view_desc){
     .image = skybox_image,
+    .type  = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler skybox_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -1014,10 +1067,172 @@ int main(void) {
     .index     = GFX_INDEX_FORMAT_UINT16,
     .depth =
       {
+        .is_test  = false,
         .is_write = false,
       },
     .cull = GFX_CULL_NONE,
   });
+
+  const int num_msaa_samples = 4;
+  gfx_image msaa_color_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA16F, // HDR, stores > 1.0
+    .sample_count = num_msaa_samples,
+  });
+
+  gfx_view msaa_color_attachment_view = gfx_make_view(&(gfx_image_view_desc){
+    .image = msaa_color_image,
+    .type  = GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  });
+
+  gfx_image resolve_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA16F, // keep HDR until AGX pass
+    .sample_count = 1,
+  });
+
+  gfx_view msaa_resolve_attachment_view = gfx_make_view(&(gfx_image_view_desc){
+    .image = resolve_image,
+    .type  = GFX_VIEWTYPE_RESOLVE_ATTACHMENT,
+  });
+
+  gfx_view msaa_resolve_texture_view = gfx_make_view(&(gfx_image_view_desc){
+    .image = resolve_image,
+    .type  = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_sampler msaa_resolve_texture_sampler =
+    gfx_make_sampler(&(gfx_sampler_desc){
+      .min_filter    = GFX_FILTER_LINEAR,
+      .mag_filter    = GFX_FILTER_LINEAR,
+      .mipmap_filter = GFX_FILTER_LINEAR,
+      .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
+      .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
+    });
+
+  gfx_image msaa_depthstencil_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+    .sample_count = num_msaa_samples,
+  });
+
+  gfx_view msaa_depthstencil_attachment_view =
+    gfx_make_view(&(gfx_image_view_desc){
+      .image = msaa_depthstencil_image,
+      .type  = GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT,
+    });
+
+  // clang-format off
+  const float fullscreen_vertices[] = {
+      // positions          // uvs
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f, -1.0f, 0.0f,   1.0f, 0.0f, // bottom-right
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f,  1.0f, 0.0f,   0.0f, 1.0f  // top-left
+  };
+  // clang-format on
+
+  gfx_buffer fullscreen_vertex_buffer = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = fullscreen_vertices,
+    .size  = sizeof(fullscreen_vertices),
+    .type  = GFX_TYPE_VERTEX,
+    .usage = GFX_USAGE_STATIC,
+  });
+
+  gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = "#version 460 core\n"
+            "layout (location = 0) in vec3 v_pos;\n"
+            "layout (location = 1) in vec2 v_texcoord0;\n"
+            "out vec2 uv;\n"
+            "void main()\n"
+            "{\n"
+            "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
+            "   uv          = v_texcoord0;\n"
+            "}\0",
+    .frag =
+      "#version 460 core\n"
+      "uniform sampler2D color_tex;\n"
+      "in  vec2 uv;\n"
+      "out vec4 frag_color;\n"
+      "\n"
+      "vec3 agxDefaultContrastApprox(vec3 x) {\n"
+      "   vec3 x2 = x * x;\n"
+      "   vec3 x4 = x2 * x2;\n"
+      "   return 15.5      * x4 * x2\n"
+      "        - 40.14    * x4 * x\n"
+      "        + 31.96    * x4\n"
+      "        - 6.868    * x2 * x\n"
+      "        + 0.4298   * x2\n"
+      "        + 0.1191   * x\n"
+      "        - 0.00232;\n"
+      "}\n"
+      "\n"
+      "vec3 agx(vec3 val) {\n"
+      "   const mat3 agx_mat = mat3(\n"
+      "       0.842479062253094,  0.0423282422610123, 0.0423756549057051,\n"
+      "       0.0784335999999992, 0.878468636469772,  0.0784336,\n"
+      "       0.0792237451477643, 0.0791661274605434, 0.879142973793104);\n"
+      "   val = agx_mat * val;\n"
+      "   val = clamp(log2(max(val, 1e-10)), -12.47393, 4.026069);\n"
+      "   val = (val + 12.47393) / (4.026069 + 12.47393);\n"
+      "   return agxDefaultContrastApprox(val);\n"
+      "}\n"
+      "\n"
+      "vec3 agxEotf(vec3 val) {\n"
+      "   const mat3 agx_mat_inv = mat3(\n"
+      "        1.19687900512017,   -0.0528968517574562, -0.0529716355144438,\n"
+      "       -0.0980208811401368,  1.15190312990417,   -0.0980434501171241,\n"
+      "       -0.0990297440797205, -0.0989611768448433,  1.15107367264116);\n"
+      "   val = agx_mat_inv * val;\n"
+      "   return max(val, 0.0);\n"
+      "}\n"
+      "\n"
+      "void main() {\n"
+      "   float exposure  = 1.0;\n"
+      "   vec3 hdr        = texture(color_tex, uv).rgb * exposure;\n"
+      "   vec3 mapped     = agxEotf(agx(hdr));\n"
+      "   frag_color      = vec4(mapped, 1.0);\n"
+      "}\n\0",
+    .attributes =
+      {
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+      },
+    .texture_samplers =
+      {
+        [0] =
+          {
+            .glsl_name    = "color_tex",
+            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .view_slot    = 0,
+            .sampler_slot = 0,
+          },
+      },
+  });
+
+  gfx_pipeline post_processing_pipeline =
+    gfx_make_pipeline(&(gfx_pipeline_desc){
+      .shader = post_processing_shader,
+      .attributes =
+        {
+          [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+          [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
+        },
+      .primitive = GFX_PRIMITIVE_TRIANGLES,
+      .depth =
+        {
+          .is_test  = false,
+          .is_write = false,
+        },
+    });
 
   double t0               = get_time_seconds();
   float angle             = 0;
@@ -1042,7 +1257,7 @@ int main(void) {
     mat44_t cam_view = {0};
 
     float fov       = vecmath_radians(60.0f);
-    float aspect    = (float)window_w / (float)window_h;
+    float aspect    = (float)w / (float)h;
     float clip_near = 0.01f;
     float clip_far  = 1000.0f;
     mat44_t cam_proj =
@@ -1142,13 +1357,22 @@ int main(void) {
     }
     }
 
+    gfx_swapchain swapchain = {
+      .opengl = {.framebuffer = 0},
+    };
+
     gfx_pass geomerty_pass = {
       .width        = w,
       .height       = h,
-      .color_format = GFX_PIXELFORMAT_RGBA8,
-      .depth_format = GFX_PIXELFORMAT_DEPTH,
-      .sample_count = sample_count,
-      .swapchain    = {.opengl = {.framebuffer = 0}},
+      .color_format = GFX_PIXELFORMAT_RGBA16F,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .swapchain    = swapchain,
+      .attachments =
+        {
+          .colors[0]     = msaa_color_attachment_view,
+          .resolves[0]   = msaa_resolve_attachment_view,
+          .depth_stencil = msaa_depthstencil_attachment_view,
+        },
     };
     gfx_begin_pass(&geomerty_pass);
 
@@ -1225,6 +1449,23 @@ int main(void) {
     }
 
     gfx_end_pass(&geomerty_pass);
+
+    gfx_pass post_processing_pass = {
+      .width        = w,
+      .height       = h,
+      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+      .swapchain    = swapchain,
+    };
+    gfx_begin_pass(&post_processing_pass);
+    gfx_use_pipeline(&post_processing_pipeline);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = fullscreen_vertex_buffer,
+      .views[0]      = msaa_resolve_texture_view,
+      .samplers[0]   = msaa_resolve_texture_sampler,
+    });
+    gfx_draw(0, 6, 1);
+    gfx_end_pass(&post_processing_pass);
 
     gfx_flush();
 

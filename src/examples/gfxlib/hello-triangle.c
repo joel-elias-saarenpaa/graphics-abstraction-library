@@ -136,7 +136,6 @@ int main(void) {
       .height       = h,
       .color_format = GFX_PIXELFORMAT_RGBA8,
       .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-      .sample_count = sample_count,
       .swapchain    = {.opengl = {.framebuffer = 0}},
     };
     gfx_begin_pass(&pass);

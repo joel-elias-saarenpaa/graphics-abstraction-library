@@ -59,8 +59,6 @@ int main(void) {
 
   glfwSwapInterval(1);
 
-  const int sample_count = 1;
-
   gfx_init(&(gfx_config){
     .env = {.opengl = {}},
   });
@@ -74,11 +72,16 @@ int main(void) {
     .height       = window_h,
     .image_type   = GFX_IMAGETYPE_2D,
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
-    .sample_count = sample_count,
   });
 
-  gfx_view color_texture_view = gfx_make_texture_view(&(gfx_image_view_desc){
+  gfx_view color_texture_view = gfx_make_view(&(gfx_image_view_desc){
     .image = color_image,
+    .type  = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_view color_attachment_view = gfx_make_view(&(gfx_image_view_desc){
+    .image = color_image,
+    .type  = GFX_VIEWTYPE_COLOR_ATTACHMENT,
   });
 
   gfx_sampler color_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -105,11 +108,11 @@ int main(void) {
     .height       = 4,
     .image_type   = GFX_IMAGETYPE_2D,
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
-    .sample_count = sample_count,
   });
 
-  gfx_view grid_texture_view = gfx_make_texture_view(&(gfx_image_view_desc){
+  gfx_view grid_texture_view = gfx_make_view(&(gfx_image_view_desc){
     .image = grid_image,
+    .type  = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -291,8 +294,7 @@ int main(void) {
       .height       = h,
       .color_format = GFX_PIXELFORMAT_RGBA8,
       .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-      .sample_count = sample_count,
-      .attachments  = {.colors[0] = color_texture_view},
+      .attachments  = {.colors[0] = color_attachment_view},
       .swapchain    = swapchain,
     };
     gfx_begin_pass(&geometry_pass);
@@ -310,7 +312,6 @@ int main(void) {
       .height       = h,
       .color_format = GFX_PIXELFORMAT_RGBA8,
       .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-      .sample_count = sample_count,
       .swapchain    = swapchain,
     };
     gfx_begin_pass(&post_processing_pass);
