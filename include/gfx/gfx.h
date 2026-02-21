@@ -403,6 +403,9 @@ typedef struct _gfx_pipeline_desc {
   bool alpa_to_coverage;
   bool sample_shading;
   float min_sample_shading;
+  bool polygon_offset;
+  float polygon_offset_factor;
+  float polygon_offset_units;
 } gfx_pipeline_desc;
 
 typedef struct _gfx_image_desc {
@@ -902,6 +905,9 @@ typedef struct _gfx_gl_pipeline_t {
   bool alpa_to_coverage;
   bool sample_shading;
   float min_sample_shading;
+  bool polygon_offset;
+  float polygon_offset_factor;
+  float polygon_offset_units;
 } _gfx_gl_pipeline_t;
 
 typedef _gfx_gl_pipeline_t _gfx_pipeline_t;
@@ -1929,11 +1935,14 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, id);
     *pipeline = (_gfx_pipeline_t){0};
 
-    pipeline->shader             = desc->shader;
-    pipeline->is_compute         = desc->is_compute;
-    pipeline->alpa_to_coverage   = desc->alpa_to_coverage;
-    pipeline->sample_shading     = desc->sample_shading;
-    pipeline->min_sample_shading = desc->min_sample_shading;
+    pipeline->shader                = desc->shader;
+    pipeline->is_compute            = desc->is_compute;
+    pipeline->alpa_to_coverage      = desc->alpa_to_coverage;
+    pipeline->sample_shading        = desc->sample_shading;
+    pipeline->min_sample_shading    = desc->min_sample_shading;
+    pipeline->polygon_offset        = desc->polygon_offset;
+    pipeline->polygon_offset_factor = desc->polygon_offset_factor;
+    pipeline->polygon_offset_units  = desc->polygon_offset_units;
 
     if (!desc->is_compute) {
       // primitive type
@@ -2456,6 +2465,14 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
     } else {
       glDisable(GL_SAMPLE_SHADING);
       _GFX_CHECK_GL_ERROR();
+    }
+
+    if (pipeline->polygon_offset) {
+      glEnable(GL_POLYGON_OFFSET_FILL);
+      glPolygonOffset(
+        pipeline->polygon_offset_factor, pipeline->polygon_offset_units);
+    } else {
+      glDisable(GL_POLYGON_OFFSET_FILL);
     }
 
     // TODO: Implement depth bias etc.

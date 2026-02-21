@@ -20,7 +20,7 @@ find_package(OpenGL REQUIRED)
 add_subdirectory(ext)
 
 
-
+                                                                     
 
 
 #  █████  ███████ ███████ ███████ ████████ ███████ 
@@ -64,6 +64,10 @@ else()
 
 endif()
 
+
+
+
+
 #  ██████  ███████ ██   ██     ██      ██ ██████  
 # ██       ██       ██ ██      ██      ██ ██   ██ 
 # ██   ███ █████     ███       ██      ██ ██████  
@@ -88,6 +92,27 @@ target_link_libraries(gfx INTERFACE
 
 
 
+# ██████  ██       █████  ████████ ███████  ██████  ██████  ███    ███ 
+# ██   ██ ██      ██   ██    ██    ██      ██    ██ ██   ██ ████  ████ 
+# ██████  ██      ███████    ██    █████   ██    ██ ██████  ██ ████ ██ 
+# ██      ██      ██   ██    ██    ██      ██    ██ ██   ██ ██  ██  ██ 
+# ██      ███████ ██   ██    ██    ██       ██████  ██   ██ ██      ██ 
+
+# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
+
+add_library(platform INTERFACE 
+	${CMAKE_SOURCE_DIR}/include/platform/platform.h
+)
+target_include_directories(platform INTERFACE 
+	${CMAKE_SOURCE_DIR}/include/platform
+)
+target_link_libraries(platform INTERFACE
+  glfw
+  glad
+)
+
+
+
 
 
 # ███████ ██   ██  █████  ███    ███ ██████  ██      ███████ ███████ 
@@ -100,7 +125,6 @@ target_link_libraries(gfx INTERFACE
 
 set(GLFW_EXAMPLES_PATH ${CMAKE_SOURCE_DIR}/src/examples/glfw)
 set(GFX_EXAMPLES_PATH ${CMAKE_SOURCE_DIR}/src/examples/gfxlib)
-
 
 
 #  ▄████  ██     ██████ ██     ██                       
@@ -164,3 +188,13 @@ target_link_libraries(gfx_ex_basic-3d-environment
   PRIVATE stb_image 
 )
 add_dependencies(gfx_ex_basic-3d-environment copy_assets)
+
+# Path Tracing Example
+add_executable(gfx_ex_path_tracing
+  ${GFX_EXAMPLES_PATH}/path_tracing.c
+)
+target_link_libraries(gfx_ex_path_tracing
+  PRIVATE gfx
+  PRIVATE glfw
+  PRIVATE glad
+)
