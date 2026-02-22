@@ -42,6 +42,7 @@ enum {
   GFX_MAX_VIEW_BINDSLOTS          = 32,
   GFX_MAX_SAMPLER_BINDSLOTS       = 12,
   GFX_MAX_SHADER_TEXTURE_SAMPLERS = 32,
+  GFX_MAX_SHADER_IMAGES           = 32,
   GFX_MAX_MIPMAPS                 = 16,
 };
 
@@ -226,6 +227,12 @@ typedef enum _gfx_buffer_usage {
   GFX_USAGE_STREAM,
 } gfx_buffer_usage;
 
+typedef enum _gfx_readwrite_usage {
+  GFX_READ_WRITE,
+  GFX_READ_ONLY,
+  GFX_WRITE_ONLY,
+} gfx_readwrite_usage;
+
 typedef enum _gfx_filter {
   GFX_FILTER_NEAREST,
   GFX_FILTER_LINEAR,
@@ -270,6 +277,7 @@ typedef enum _gfx_primitive_format {
   GFX_PRIMITIVE_POINTS,
   GFX_PRIMITIVE_LINES,
   GFX_PRIMITIVE_LINE_STRIP,
+  GFX_PRIMITIVE_LINE_LOOP,
   GFX_PRIMITIVE_TRIANGLES,
   GFX_PRIMITIVE_TRIANGLE_STRIP,
 } gfx_primitive_type;
@@ -294,6 +302,18 @@ typedef struct _gfx_texture_sampler {
   int sampler_slot;
 } gfx_texture_sampler;
 
+typedef struct _gfx_shader_storage {
+  const char *glsl_name;
+  gfx_shader_stage stage;
+  gfx_readwrite_usage usage;
+} gfx_shader_storage;
+
+typedef struct _gfx_shader_image {
+  const char *glsl_name;
+  gfx_shader_stage stage;
+  int view_slot;
+} gfx_shader_image;
+
 typedef struct _gfx_vertex_layout {
   int stride;
   gfx_vertex_step step_func;
@@ -313,6 +333,7 @@ typedef struct _gfx_vertex_pipeline_attribute {
 typedef struct _gfx_glsl_uniform {
   const char *glsl_name;
   gfx_uniform_format format;
+  uint16_t array_count;
 } gfx_glsl_uniform;
 
 typedef struct _gfx_uniform_block {
@@ -383,6 +404,8 @@ typedef struct _gfx_shader_desc {
   gfx_vertex_shader_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
   gfx_texture_sampler texture_samplers[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
   gfx_uniform_block uniform_blocks[GFX_MAX_UNIFORMBLOCK_BINDSLOTS];
+  gfx_shader_storage shader_storages[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
+  gfx_shader_image shader_images[GFX_MAX_SHADER_IMAGES];
 } gfx_shader_desc;
 
 typedef struct _gfx_color_target_state {
@@ -406,6 +429,7 @@ typedef struct _gfx_pipeline_desc {
   bool polygon_offset;
   float polygon_offset_factor;
   float polygon_offset_units;
+
 } gfx_pipeline_desc;
 
 typedef struct _gfx_image_desc {
@@ -418,10 +442,11 @@ typedef struct _gfx_image_desc {
   gfx_pixel_format pixel_format;
 } gfx_image_desc;
 
-typedef struct _gfx_image_view_desc {
+typedef struct _gfx_view_desc {
   gfx_image image;
-  gfx_view_type type;
-} gfx_image_view_desc;
+  gfx_view_type view_type;
+  gfx_readwrite_usage rw_usage;
+} gfx_view_desc;
 
 typedef struct _gfx_sampler_desc {
   gfx_filter min_filter;
@@ -444,7 +469,7 @@ typedef struct _gfx_sampler_desc {
 
 gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc);
 gfx_image gfx_make_image(const gfx_image_desc *desc);
-gfx_view gfx_make_view(const gfx_image_view_desc *desc);
+gfx_view gfx_make_view(const gfx_view_desc *desc);
 gfx_sampler gfx_make_sampler(const gfx_sampler_desc *desc);
 gfx_shader gfx_make_shader(const gfx_shader_desc *desc);
 gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc);
@@ -830,13 +855,15 @@ typedef struct _gfx_gl_image_t {
 } _gfx_gl_image_t;
 typedef _gfx_gl_image_t _gfx_image_t;
 
-typedef struct _gfx_gl_tex_view_t {
+typedef struct _gfx_gl_view_t {
+  gfx_readwrite_usage rw_usage;
+  gfx_view_type view_type;
   gfx_image image_ref;
   GLuint gl_tex_view;
   // GLuint gl_msaa_render_buffer;
   GLuint gl_msaa_resolve_buffer;
-} _gfx_gl_tex_view_t;
-typedef _gfx_gl_tex_view_t _gfx_tex_view_t;
+} _gfx_gl_view_t;
+typedef _gfx_gl_view_t _gfx_view_t;
 
 typedef struct _gfx_gl_texture_view_t {
   GLuint gl_tex;
@@ -882,13 +909,25 @@ typedef struct _gfx_gl_uniform_block_t {
   gfx_gl_uniform_t uniforms[GFX_MAX_UNIFORMBLOCK_MEMBERS];
 } gfx_gl_uniform_block_t;
 
+typedef struct _gfx_gl_shader_storage_t {
+  GLint gl_bindslot;
+  gfx_readwrite_usage usage;
+} gfx_gl_shader_storage_t;
+
+typedef struct _gfx_gl_shader_storage_image_t {
+  GLint gl_bindslot;
+  gfx_readwrite_usage usage;
+} gfx_gl_shader_image_t;
+
 typedef struct _gfx_gl_shader_t {
-  GLuint gl_program;
-  gfx_gl_shader_attribute_t attributes[GFX_MAX_VERTEX_ATTRIBUTES];
-  gfx_gl_uniform_block_t gl_uniform_blocks[GFX_MAX_UNIFORMBLOCK_BINDSLOTS];
-  int8_t gl_texture_slots[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
   int view_slots[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
   int sampler_slots[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
+  GLuint gl_program;
+  gfx_gl_uniform_block_t gl_uniform_blocks[GFX_MAX_UNIFORMBLOCK_BINDSLOTS];
+  gfx_gl_shader_attribute_t gl_attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  gfx_gl_shader_storage_t gl_shader_storages[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
+  int8_t gl_texture_slots[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
+  int8_t gl_image_slots[GFX_MAX_SHADER_IMAGES];
 } _gfx_gl_shader_t;
 typedef _gfx_gl_shader_t _gfx_shader_t;
 
@@ -930,6 +969,14 @@ typedef struct _gfx_gl_state_t {
   gfx_blend blend;
 
   const gfx_pipeline *pipeline;
+  const gfx_bindings *bindings;
+
+  bool has_color;
+  bool has_depth;
+  bool is_offscreen;
+
+  bool prev_pass_wrote_to_ssbo;
+  bool prev_pass_wrote_to_image;
 } _gfx_gl_state_t;
 typedef _gfx_gl_state_t _gfx_state_t;
 
@@ -1460,27 +1507,28 @@ void _gfx_gl_attach_texture(const _gfx_image_t *image, GLenum gl_attachment) {
   }
 }
 
-gfx_view gfx_make_view(const gfx_image_view_desc *desc) {
+gfx_view gfx_make_view(const gfx_view_desc *desc) {
   (void)desc;
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_views);
 
   if (id != GFX_INVALID_ID) {
   #if defined(GFX_OPENGL_CORE)
 
-    _gfx_tex_view_t *view =
-      (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, id);
+    _gfx_view_t *view = (_gfx_view_t *)_gfx_pool_ptr(&_gfx.pool_views, id);
     GFX_ASSERT(view);
 
     _gfx_image_t *img =
       (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, desc->image.id);
     GFX_ASSERT(img);
 
-    GFX_ASSERT(desc->type != GFX_VIEWTYPE_INVALID);
+    GFX_ASSERT(desc->view_type != GFX_VIEWTYPE_INVALID);
 
     view->gl_tex_view = 0;
     view->image_ref   = desc->image;
+    view->rw_usage    = desc->rw_usage;
+    view->view_type   = desc->view_type;
 
-    if (desc->type == GFX_VIEWTYPE_TEXTURE) {
+    if (desc->view_type == GFX_VIEWTYPE_TEXTURE) {
       GLuint gl_tex_view = 0;
       glGenTextures(1, &gl_tex_view);
       _GFX_CHECK_GL_ERROR();
@@ -1509,11 +1557,11 @@ gfx_view gfx_make_view(const gfx_image_view_desc *desc) {
         numlevels, minlayer, numlayers);
       _GFX_CHECK_GL_ERROR();
 
-    } else if (desc->type == GFX_VIEWTYPE_COLOR_ATTACHMENT ||
-               desc->type == GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT) {
+    } else if (desc->view_type == GFX_VIEWTYPE_COLOR_ATTACHMENT ||
+               desc->view_type == GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT) {
       // TODO:
       // create MSAA render buffer if MSAA textures are not supported
-    } else if (desc->type == GFX_VIEWTYPE_RESOLVE_ATTACHMENT) {
+    } else if (desc->view_type == GFX_VIEWTYPE_RESOLVE_ATTACHMENT) {
       // Store current framebuffer binding (restored at end of block)
       GLuint gl_orig_fb;
       glGetIntegerv(GL_FRAMEBUFFER_BINDING, (GLint *)&gl_orig_fb);
@@ -1809,6 +1857,9 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       _GFX_CHECK_GL_ERROR();
     }
 
+    glUseProgram(gl_prog);
+    _GFX_CHECK_GL_ERROR();
+
     // Resolve shader attributes
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (desc->attributes[i].format != GFX_VERTEX_FORMAT_INVALID) {
@@ -1818,13 +1869,13 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         GLint attr_loc = glGetAttribLocation(gl_prog, attr_name);
         _GFX_CHECK_GL_ERROR();
 
-        shader->attributes[i].format   = attr->format;
-        shader->attributes[i].location = attr_loc;
-        shader->attributes[i].name     = strdup(attr_name);
+        shader->gl_attributes[i].format   = attr->format;
+        shader->gl_attributes[i].location = attr_loc;
+        shader->gl_attributes[i].name     = strdup(attr_name);
       } else {
-        shader->attributes[i].format   = GFX_VERTEX_FORMAT_INVALID;
-        shader->attributes[i].location = -1;
-        shader->attributes[i].name     = "INVALID";
+        shader->gl_attributes[i].format   = GFX_VERTEX_FORMAT_INVALID;
+        shader->gl_attributes[i].location = -1;
+        shader->gl_attributes[i].name     = "INVALID";
       }
     }
     GFX_ASSERT((int)gl_prog > 0);
@@ -1835,8 +1886,6 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
     _GFX_CHECK_GL_ERROR();
     GFX_ASSERT(gl_max_tex_units != 0);
 
-    glUseProgram(gl_prog);
-    _GFX_CHECK_GL_ERROR();
     GLint gl_tex_slot = 0;
     for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
       // Only textures that have a valid gl_loc and texture_sampler stage are
@@ -1865,8 +1914,6 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         shader->sampler_slots[i] = desc->texture_samplers[i].sampler_slot;
       }
     }
-    glUseProgram(0);
-    _GFX_CHECK_GL_ERROR();
     GFX_ASSERT((int)gl_prog > 0);
 
     // Resolve uniform blocks
@@ -1912,6 +1959,70 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         shader_ub->num_uniforms++;
       }
     }
+
+    // Resolve shader storages
+    for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+      shader->gl_shader_storages[i]             = (gfx_gl_shader_storage_t){0};
+      shader->gl_shader_storages[i].gl_bindslot = -1;
+      shader->gl_shader_storages[i].usage       = GFX_READ_ONLY;
+    }
+    for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+      if (desc->shader_storages[i].stage == GFX_SHADERSTAGE_INVALID)
+        continue;
+
+      const gfx_shader_storage *ss = &desc->shader_storages[i];
+
+      // Get the block index
+      GLuint blockIndex = glGetProgramResourceIndex(
+        gl_prog, GL_SHADER_STORAGE_BLOCK, ss->glsl_name);
+
+      // Query its binding point
+      GLint binding;
+      GLenum prop = GL_BUFFER_BINDING;
+      glGetProgramResourceiv(gl_prog, GL_SHADER_STORAGE_BLOCK, blockIndex, 1,
+        &prop, 1, NULL, &binding);
+
+      // Or set/override the binding point
+      // glShaderStorageBlockBinding(gl_prog, blockIndex, newBindingPoint);
+
+      if (binding == -1) {
+        // Unused but declard
+        continue;
+      }
+
+      shader->gl_shader_storages[i].gl_bindslot = binding;
+      shader->gl_shader_storages[i].usage       = ss->usage;
+    }
+
+    GLint gl_max_image_units = 0;
+    glGetIntegerv(GL_MAX_IMAGE_UNITS, &gl_max_image_units);
+    _GFX_CHECK_GL_ERROR();
+    GFX_ASSERT(gl_max_image_units != 0);
+
+    GLint gl_image_slot = 0;
+    for (int i = 0; i < GFX_MAX_SHADER_IMAGES; i++) {
+      shader->gl_image_slots[i] = -1;
+
+      if (desc->shader_images[i].stage == GFX_SHADERSTAGE_INVALID)
+        continue;
+
+      GLint gl_loc =
+        glGetUniformLocation(gl_prog, desc->shader_images[i].glsl_name);
+      _GFX_CHECK_GL_ERROR();
+
+      // gl_loc -1 can mean that the uniform exists in the shader
+      // but is not used, which is fine
+
+      if (gl_loc != -1) {
+        glUniform1i(gl_loc, gl_image_slot);
+        _GFX_CHECK_GL_ERROR();
+        shader->gl_image_slots[i] = (int8_t)gl_image_slot++;
+        GFX_ASSERT(gl_image_slot <= gl_max_tex_units);
+      }
+    }
+
+    glUseProgram(0);
+    _GFX_CHECK_GL_ERROR();
 
     GFX_ASSERT((int)gl_prog > 0);
     shader->gl_program = gl_prog;
@@ -2073,6 +2184,9 @@ gfx_pipeline gfx_make_pipeline(const gfx_pipeline_desc *desc) {
       case GFX_PRIMITIVE_LINES:
         primitive = GL_LINES;
         break;
+      case GFX_PRIMITIVE_LINE_LOOP:
+        primitive = GL_LINE_LOOP;
+        break;
       case GFX_PRIMITIVE_LINE_STRIP:
         primitive = GL_LINE_STRIP;
         break;
@@ -2133,6 +2247,19 @@ void gfx_begin_pass(const gfx_pass *pass) {
   const bool has_depth = (pass->attachments.depth_stencil.id != GFX_INVALID_ID);
   const bool is_offscreen = has_color || has_depth;
 
+  _gfx.has_color    = has_color;
+  _gfx.has_depth    = has_depth;
+  _gfx.is_offscreen = is_offscreen;
+
+  GLbitfield barriers = 0;
+  if (_gfx.prev_pass_wrote_to_image && is_offscreen) {
+    barriers |= GL_FRAMEBUFFER_BARRIER_BIT;
+  }
+  if (barriers != 0) {
+    glMemoryBarrier(barriers);
+    _GFX_CHECK_GL_ERROR();
+  }
+
   // glEnable(GL_LINE_SMOOTH);
   // _GFX_CHECK_GL_ERROR();
 
@@ -2150,7 +2277,7 @@ void gfx_begin_pass(const gfx_pass *pass) {
     for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
       const GLenum gl_att = GL_COLOR_ATTACHMENT0 + i;
       if (pass->attachments.colors[i].id != GFX_INVALID_ID) {
-        _gfx_tex_view_t *view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+        _gfx_view_t *view = (_gfx_view_t *)_gfx_pool_ptr(
           &_gfx.pool_views, pass->attachments.colors[i].id);
         GFX_ASSERT(view);
         _gfx_image_t *img =
@@ -2179,7 +2306,7 @@ void gfx_begin_pass(const gfx_pass *pass) {
 
     // Attach depth-stencil
     if (has_depth) {
-      _gfx_tex_view_t *view = (_gfx_tex_view_t *)_gfx_pool_ptr(
+      _gfx_view_t *view = (_gfx_view_t *)_gfx_pool_ptr(
         &_gfx.pool_views, pass->attachments.depth_stencil.id);
       _gfx_image_t *img =
         (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, view->image_ref.id);
@@ -2305,8 +2432,8 @@ void gfx_end_pass(const gfx_pass *pass) {
       fb_read_bound = true;
     }
 
-    const _gfx_tex_view_t *resolve_view = (_gfx_tex_view_t *)_gfx_pool_ptr(
-      &_gfx.pool_views, resolve_view_handle->id);
+    const _gfx_view_t *resolve_view =
+      (_gfx_view_t *)_gfx_pool_ptr(&_gfx.pool_views, resolve_view_handle->id);
     GFX_ASSERT(resolve_view);
     GFX_ASSERT(resolve_view->image_ref.id != GFX_INVALID_ID);
 
@@ -2478,34 +2605,59 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
     // TODO: Implement depth bias etc.
 
     // Set blend state (per color state is only available in 4.0+ OpenGL)
-    for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
-      const gfx_blend *blend = &pipeline->gl_blend[i];
-      if (blend->op_rgb == GFX_BLEND_OPERATION_INVALID ||
-          blend->op_alpha == GFX_BLEND_OPERATION_INVALID) {
-        glDisablei(GL_BLEND, i); // Only in OpenGL 4.0+
-        continue;
-      }
+    if (_gfx.is_offscreen) {
+      for (int i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++) {
+        const gfx_blend *blend = &pipeline->gl_blend[i];
+        if (blend->op_rgb == GFX_BLEND_OPERATION_INVALID ||
+            blend->op_alpha == GFX_BLEND_OPERATION_INVALID) {
+          glDisablei(GL_BLEND, i); // Only in OpenGL 4.0+
+          continue;
+        }
 
-      if (blend->enabled) {
-        glEnablei(GL_BLEND, i); // Only in OpenGL 4.0+
+        if (blend->enabled) {
+          glEnablei(GL_BLEND, i); // Only in OpenGL 4.0+
+          _GFX_CHECK_GL_ERROR();
+        } else {
+          glDisablei(GL_BLEND, i); // Only in OpenGL 4.0+
+          _GFX_CHECK_GL_ERROR();
+        }
+
+        GLenum src_factor_rgb = _gfx_gl_blend_factor(blend->src_factor_rgb);
+        GLenum dst_factor_rgb = _gfx_gl_blend_factor(blend->dst_factor_rgb);
+        GLenum src_factor_a   = _gfx_gl_blend_factor(blend->src_factor_alpha);
+        GLenum dst_factor_a   = _gfx_gl_blend_factor(blend->dst_factor_alpha);
+        glBlendFuncSeparatei(
+          i, src_factor_rgb, dst_factor_rgb, src_factor_a, dst_factor_a);
+        _GFX_CHECK_GL_ERROR();
+
+        GLenum mode_rgb = _gfx_gl_blend_op(blend->op_rgb);
+        GLenum mode_a   = _gfx_gl_blend_op(blend->op_alpha);
+        glBlendEquationSeparatei(i, mode_rgb, mode_a);
+        _GFX_CHECK_GL_ERROR();
+      }
+    } else {
+      const gfx_blend *blend = &pipeline->gl_blend[0];
+      if (blend->op_rgb != GFX_BLEND_OPERATION_INVALID &&
+          blend->op_alpha != GFX_BLEND_OPERATION_INVALID) {
+        glEnable(GL_BLEND);
+        _GFX_CHECK_GL_ERROR();
+
+        GLenum src_factor_rgb = _gfx_gl_blend_factor(blend->src_factor_rgb);
+        GLenum dst_factor_rgb = _gfx_gl_blend_factor(blend->dst_factor_rgb);
+        GLenum src_factor_a   = _gfx_gl_blend_factor(blend->src_factor_alpha);
+        GLenum dst_factor_a   = _gfx_gl_blend_factor(blend->dst_factor_alpha);
+        glBlendFuncSeparate(
+          src_factor_rgb, dst_factor_rgb, src_factor_a, dst_factor_a);
+        _GFX_CHECK_GL_ERROR();
+
+        GLenum mode_rgb = _gfx_gl_blend_op(blend->op_rgb);
+        GLenum mode_a   = _gfx_gl_blend_op(blend->op_alpha);
+        glBlendEquationSeparate(mode_rgb, mode_a);
         _GFX_CHECK_GL_ERROR();
       } else {
-        glDisablei(GL_BLEND, i); // Only in OpenGL 4.0+
+        glDisable(GL_BLEND);
         _GFX_CHECK_GL_ERROR();
       }
-
-      GLenum src_factor_rgb = _gfx_gl_blend_factor(blend->src_factor_rgb);
-      GLenum dst_factor_rgb = _gfx_gl_blend_factor(blend->dst_factor_rgb);
-      GLenum src_factor_a   = _gfx_gl_blend_factor(blend->src_factor_alpha);
-      GLenum dst_factor_a   = _gfx_gl_blend_factor(blend->dst_factor_alpha);
-      glBlendFuncSeparatei(
-        i, src_factor_rgb, dst_factor_rgb, src_factor_a, dst_factor_a);
-      _GFX_CHECK_GL_ERROR();
-
-      GLenum mode_rgb = _gfx_gl_blend_op(blend->op_rgb);
-      GLenum mode_a   = _gfx_gl_blend_op(blend->op_alpha);
-      glBlendEquationSeparatei(i, mode_rgb, mode_a);
-      _GFX_CHECK_GL_ERROR();
     }
 
     switch (pipeline->cull) {
@@ -2528,7 +2680,7 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
     // Toggle vertex attributes
     // VAO is already bound globally
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
-      if (shader->attributes[i].format == GFX_VERTEX_FORMAT_INVALID) {
+      if (shader->gl_attributes[i].format == GFX_VERTEX_FORMAT_INVALID) {
         glDisableVertexAttribArray(i);
       } else {
         glEnableVertexAttribArray(i);
@@ -2549,6 +2701,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   (void)binds;
 
   #if defined(GFX_OPENGL_CORE)
+  _gfx.bindings = binds;
 
   GFX_ASSERT(_gfx.pipeline);
   _gfx_pipeline_t *pipeline =
@@ -2559,25 +2712,47 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
   GFX_ASSERT(shader != NULL);
 
+  bool this_pass_reads_from_texture = false;
+  bool this_pass_reads_from_ssbo    = false;
+  bool this_pass_reads_from_image   = false;
+
+  for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+    if (shader->gl_shader_storages[i].gl_bindslot != -1) {
+      this_pass_reads_from_ssbo = true;
+      break;
+    }
+  }
+  for (int i = 0; i < GFX_MAX_SHADER_IMAGES; i++) {
+    if (shader->gl_image_slots[i] != -1) {
+      this_pass_reads_from_image = true;
+      break;
+    }
+  }
+  for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
+    if (shader->gl_texture_slots[i] != -1) {
+      this_pass_reads_from_texture = true;
+      break;
+    }
+  }
+
+  GLbitfield barriers = 0;
+  if (_gfx.prev_pass_wrote_to_ssbo && this_pass_reads_from_ssbo) {
+    barriers |= GL_SHADER_STORAGE_BARRIER_BIT;
+  }
+  if (_gfx.prev_pass_wrote_to_image && this_pass_reads_from_image) {
+    barriers |= GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
+  }
+  if (_gfx.prev_pass_wrote_to_image && this_pass_reads_from_texture) {
+    barriers |= GL_TEXTURE_FETCH_BARRIER_BIT;
+  }
+  if (barriers != 0) {
+    glMemoryBarrier(barriers);
+    _GFX_CHECK_GL_ERROR();
+  }
+
   // TODO:
   // vertex attributes:
   // - glVertexAttribDivisor
-  // memory barriers
-
-  for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
-    gfx_buffer ssbo_handle = binds->storage_buffers[i];
-
-    if (ssbo_handle.id == GFX_INVALID_ID)
-      continue;
-
-    _gfx_buffer_t *buf =
-      (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, ssbo_handle.id);
-    GLuint gl_buf = buf->gl_buf;
-
-    // TODO: Implement buffer offsets: "glBindBufferRange"
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, gl_buf);
-    _GFX_CHECK_GL_ERROR();
-  }
 
   for (int i = 0; i < GFX_MAX_SHADER_TEXTURE_SAMPLERS; i++) {
     if (shader->gl_texture_slots[i] < 0) { // where -1 is invalid
@@ -2600,8 +2775,8 @@ void gfx_use_bindings(const gfx_bindings *binds) {
       continue;
     }
 
-    _gfx_tex_view_t *tex_view =
-      (_gfx_tex_view_t *)_gfx_pool_ptr(&_gfx.pool_views, view_handle.id);
+    _gfx_view_t *tex_view =
+      (_gfx_view_t *)_gfx_pool_ptr(&_gfx.pool_views, view_handle.id);
     GFX_ASSERT(tex_view);
     _gfx_image_t *image =
       (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, tex_view->image_ref.id);
@@ -2619,6 +2794,84 @@ void gfx_use_bindings(const gfx_bindings *binds) {
 
     GLuint gl_sampler = sampler->gl_sampler;
     glBindSampler(gl_tex_slot, gl_sampler);
+    _GFX_CHECK_GL_ERROR();
+  }
+
+  for (int i = 0; i < GFX_MAX_SHADER_IMAGES; i++) {
+    if (shader->gl_image_slots[i] == -1)
+      continue;
+
+    const gfx_view view_handle = binds->views[i];
+    GFX_ASSERT(view_handle.id != GFX_INVALID_ID);
+
+    _gfx_view_t *view =
+      (_gfx_view_t *)_gfx_pool_ptr(&_gfx.pool_views, view_handle.id);
+    GFX_ASSERT(view);
+    GFX_ASSERT(view->image_ref.id != GFX_INVALID_ID);
+
+    _gfx_image_t *image =
+      (_gfx_image_t *)_gfx_pool_ptr(&_gfx.pool_images, view->image_ref.id);
+    GFX_ASSERT(image);
+
+    GLuint unit = shader->gl_image_slots[i];
+    GLint max_image_units;
+    glGetIntegerv(GL_MAX_IMAGE_UNITS, &max_image_units);
+    GFX_ASSERT((GLint)unit < max_image_units);
+
+    GLuint texture = image->gl_texture;
+    GFX_ASSERT(glIsTexture(texture));
+
+    GLuint mip_level = 0;
+
+    GLboolean layered =
+      GL_FALSE;      // TODO: Support array textures, cubemaps, 3D textures
+    GLint layer = 0; // Layer when using array, cubemap or 3D texture
+
+    GLenum internalformat =
+      _gfx_pixel_format_to_gl_internalformat(image->pixel_format);
+    GFX_ASSERT(internalformat != 0);
+
+    GLenum access = 0;
+    switch (view->rw_usage) {
+    case GFX_READ_WRITE:
+      access = GL_READ_WRITE;
+      break;
+    case GFX_READ_ONLY:
+      access = GL_READ_ONLY;
+      break;
+    case GFX_WRITE_ONLY:
+      access = GL_WRITE_ONLY;
+      break;
+    }
+    GFX_ASSERT(access != 0);
+
+    // Check texture has storage allocated
+    GLint tex_width;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glGetTexLevelParameteriv(
+      GL_TEXTURE_2D, mip_level, GL_TEXTURE_WIDTH, &tex_width);
+    GFX_ASSERT(tex_width > 0);
+
+    glBindImageTexture(
+      unit, texture, mip_level, layered, layer, access, internalformat);
+    _GFX_CHECK_GL_ERROR();
+  }
+
+  for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+    if (shader->gl_shader_storages[i].gl_bindslot == -1) {
+      continue;
+    }
+
+    gfx_buffer ssbo_handle = binds->storage_buffers[i];
+    if (ssbo_handle.id == GFX_INVALID_ID)
+      continue;
+
+    _gfx_buffer_t *buf =
+      (_gfx_buffer_t *)_gfx_pool_ptr(&_gfx.pool_buffers, ssbo_handle.id);
+    GLuint gl_buf = buf->gl_buf;
+
+    // TODO: Implement buffer offsets: "glBindBufferRange"
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, gl_buf);
     _GFX_CHECK_GL_ERROR();
   }
 
@@ -2644,7 +2897,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     }
 
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
-      if (shader->attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
+      if (shader->gl_attributes[i].format == GFX_VERTEX_FORMAT_INVALID)
         continue; // Do nothing with attributes that are not found in the
                   // shader
 
@@ -2773,8 +3026,55 @@ void gfx_dispatch(int num_groups_x, int num_groups_y, int num_groups_z) {
   glDispatchCompute(
     (GLuint)num_groups_x, (GLuint)num_groups_y, (GLuint)num_groups_z);
 
-  // TODO: Barriers
-  glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+  if (_gfx.bindings) {
+    // GLbitfield barriers = 0;
+
+    bool wrote_to_ssbo  = false;
+    bool wrote_to_image = false;
+
+    for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
+      if (_gfx.bindings->storage_buffers[i].id != GFX_INVALID_ID) {
+        // barriers |= GL_SHADER_STORAGE_BARRIER_BIT;
+        wrote_to_ssbo = true;
+        break;
+      }
+    }
+
+    for (int i = 0; i < GFX_MAX_VIEW_BINDSLOTS; i++) {
+      if (_gfx.bindings->views[i].id != GFX_INVALID_ID) {
+        const _gfx_view_t *view = (_gfx_view_t *)_gfx_pool_ptr(
+          &_gfx.pool_views, _gfx.bindings->views[i].id);
+        GFX_ASSERT(view);
+        GFX_ASSERT(view->view_type != GFX_INVALID_ID);
+
+        // TODO: storage buffers should use views
+        // GFX_VIEWTYPE_STORAGEBUFFER:
+
+        switch (view->view_type) {
+        case GFX_VIEWTYPE_STORAGEIMAGE:
+          wrote_to_image = true;
+          break;
+        default:
+          break;
+        }
+
+        break;
+      }
+    }
+
+    _gfx.prev_pass_wrote_to_image = wrote_to_image;
+    _gfx.prev_pass_wrote_to_ssbo  = wrote_to_ssbo;
+
+    // if (image_access_barrier)
+    //   barriers |= GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
+    // if (texture_fetch_barrier)
+    //   barriers |= GL_TEXTURE_FETCH_BARRIER_BIT;
+
+    // GFX_ASSERT(barriers != 0);
+    // if (barriers != 0) {
+    //   glMemoryBarrier(barriers);
+    // }
+  }
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -2921,7 +3221,7 @@ void _gfx_init_mem_pools(const gfx_config *cfg) {
   _gfx_mem_pool_init(&_gfx.pool_images, sizeof(_gfx_image_t), image_pool_size);
 
   // TODO
-  _gfx_mem_pool_init(&_gfx.pool_views, sizeof(_gfx_tex_view_t), view_pool_size);
+  _gfx_mem_pool_init(&_gfx.pool_views, sizeof(_gfx_view_t), view_pool_size);
 
   _gfx_mem_pool_init(
     &_gfx.pool_samplers, sizeof(_gfx_sampler_t), sampler_pool_size);

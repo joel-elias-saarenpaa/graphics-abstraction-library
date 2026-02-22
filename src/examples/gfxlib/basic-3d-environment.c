@@ -681,9 +681,9 @@ int main(void) {
         .pixel_format = pixel_format,
       });
 
-      gfx_view view = gfx_make_view(&(gfx_image_view_desc){
-        .image = image,
-        .type  = GFX_VIEWTYPE_TEXTURE,
+      gfx_view view = gfx_make_view(&(gfx_view_desc){
+        .image     = image,
+        .view_type = GFX_VIEWTYPE_TEXTURE,
       });
 
       gfx_model->gfx_images[j] = image;
@@ -1043,9 +1043,9 @@ int main(void) {
   });
   free(skybox_pixels_ptr);
 
-  gfx_view skybox_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = skybox_image,
-    .type  = GFX_VIEWTYPE_TEXTURE,
+  gfx_view skybox_view = gfx_make_view(&(gfx_view_desc){
+    .image     = skybox_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler skybox_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -1082,9 +1082,9 @@ int main(void) {
     .sample_count = num_msaa_samples,
   });
 
-  gfx_view msaa_color_attachment_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = msaa_color_image,
-    .type  = GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  gfx_view msaa_color_attachment_view = gfx_make_view(&(gfx_view_desc){
+    .image     = msaa_color_image,
+    .view_type = GFX_VIEWTYPE_COLOR_ATTACHMENT,
   });
 
   gfx_image resolve_image = gfx_make_image(&(gfx_image_desc){
@@ -1095,14 +1095,14 @@ int main(void) {
     .sample_count = 1,
   });
 
-  gfx_view msaa_resolve_attachment_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = resolve_image,
-    .type  = GFX_VIEWTYPE_RESOLVE_ATTACHMENT,
+  gfx_view msaa_resolve_attachment_view = gfx_make_view(&(gfx_view_desc){
+    .image     = resolve_image,
+    .view_type = GFX_VIEWTYPE_RESOLVE_ATTACHMENT,
   });
 
-  gfx_view msaa_resolve_texture_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = resolve_image,
-    .type  = GFX_VIEWTYPE_TEXTURE,
+  gfx_view msaa_resolve_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = resolve_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler msaa_resolve_texture_sampler =
@@ -1122,11 +1122,10 @@ int main(void) {
     .sample_count = num_msaa_samples,
   });
 
-  gfx_view msaa_depthstencil_attachment_view =
-    gfx_make_view(&(gfx_image_view_desc){
-      .image = msaa_depthstencil_image,
-      .type  = GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT,
-    });
+  gfx_view msaa_depthstencil_attachment_view = gfx_make_view(&(gfx_view_desc){
+    .image     = msaa_depthstencil_image,
+    .view_type = GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT,
+  });
 
   // clang-format off
   const float fullscreen_vertices[] = {
@@ -1234,10 +1233,10 @@ int main(void) {
         },
     });
 
-  double t0               = get_time_seconds();
-  float angle             = 0;
-  int tabPressedLastFrame = GLFW_RELEASE;
-  int camera_mode         = 0;
+  double t0                  = get_time_seconds();
+  float angle                = 0;
+  int tab_pressed_last_frame = GLFW_RELEASE;
+  int camera_mode            = 0;
   while (!glfwWindowShouldClose(window)) {
     double t1 = get_time_seconds();
     double dt = t1 - t0;
@@ -1247,12 +1246,12 @@ int main(void) {
     glfwGetFramebufferSize(window, &w, &h);
 
     int tabState = glfwGetKey(window, GLFW_KEY_TAB);
-    if (tabState == GLFW_PRESS && tabPressedLastFrame == GLFW_RELEASE) {
+    if (tabState == GLFW_PRESS && tab_pressed_last_frame == GLFW_RELEASE) {
       camera_mode++;
       if (camera_mode >= 2)
         camera_mode = 0;
     }
-    tabPressedLastFrame = tabState;
+    tab_pressed_last_frame = tabState;
 
     mat44_t cam_view = {0};
 

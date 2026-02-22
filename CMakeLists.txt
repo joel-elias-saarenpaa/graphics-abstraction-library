@@ -197,4 +197,7 @@ target_link_libraries(gfx_ex_path_tracing
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
+  PRIVATE assimp 
+  PRIVATE stb_image 
 )
+add_dependencies(gfx_ex_path_tracing copy_assets)

@@ -186,9 +186,9 @@ int main(void) {
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
   });
 
-  gfx_view grid_texture_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = grid_image,
-    .type  = GFX_VIEWTYPE_TEXTURE,
+  gfx_view grid_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = grid_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -237,7 +237,7 @@ struct particle_t {
   vec4 lifetime;
 };
 
-layout (std430, binding = 0) buffer particles_t {
+layout (std430, binding = 0) buffer particles_ssbo {
   particle_t particles[];
 };
 
@@ -302,18 +302,28 @@ void main() {
 )",
     .uniform_blocks[0] =
       {
+        // clang-format off
         .stage = GFX_SHADERSTAGE_COMPUTE,
         .size  = sizeof(particle_compute_params_t),
         .glsl_uniforms =
           {
-            // clang-format off
             [0] = {.glsl_name = "time",          .format = GFX_UNIFORM_FORMAT_FLOAT},
             [1] = {.glsl_name = "dt",            .format = GFX_UNIFORM_FORMAT_FLOAT},
             [2] = {.glsl_name = "num_particles", .format = GFX_UNIFORM_FORMAT_INT},
             [3] = {.glsl_name = "gravity",       .format = GFX_UNIFORM_FORMAT_FLOAT},
             [4] = {.glsl_name = "reset_y",       .format = GFX_UNIFORM_FORMAT_FLOAT},
-            // clang-format on 
+
           },
+      },
+      // clang-format on 
+
+    .shader_storages = {
+      [0] = 
+        {
+          .stage = GFX_SHADERSTAGE_COMPUTE,
+          .usage = GFX_READ_WRITE,
+          .glsl_name = "particles_ssbo",
+        },
       },
   });
 
@@ -339,11 +349,11 @@ struct particle_t {
   vec4 lifetime;
 };
 
-layout (std430, binding = 0) buffer particles_t {
+layout (std430, binding = 0) buffer particles_ssbo {
   particle_t particles[];
 };
 
-layout (std430, binding = 1) buffer camera_t {
+layout (std430, binding = 1) buffer camera_ssbo {
     mat4 view_proj;
 };
 
@@ -387,6 +397,20 @@ void main() {
             .view_slot = 0,
             .sampler_slot = 0,
           },
+      },
+    .shader_storages = {
+      [0] = 
+        {
+          .stage = GFX_SHADERSTAGE_COMPUTE,
+          .usage = GFX_READ_WRITE,
+          .glsl_name = "particles_ssbo",
+        },
+      [1] = 
+        {
+          .stage = GFX_SHADERSTAGE_COMPUTE,
+          .usage = GFX_READ_ONLY,
+          .glsl_name = "camera_ssbo",
+        },
       },
   });
 

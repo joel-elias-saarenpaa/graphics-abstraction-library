@@ -55,19 +55,7 @@ int main(void) {
 
   glfwSwapInterval(1);
 
-  const int sample_count = 4;
-
-  gfx_init(&(gfx_config){
-    .env =
-      {
-        .opengl =
-          {
-            .color_format = GFX_PIXELFORMAT_RGBA8,
-            .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-            .sample_count = sample_count,
-          },
-      },
-  });
+  gfx_init(&(gfx_config){.env = {.opengl = {0}}});
 
   // clang-format off
   const float vertices[] = {

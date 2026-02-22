@@ -74,14 +74,14 @@ int main(void) {
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
   });
 
-  gfx_view color_texture_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = color_image,
-    .type  = GFX_VIEWTYPE_TEXTURE,
+  gfx_view color_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = color_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
   });
 
-  gfx_view color_attachment_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = color_image,
-    .type  = GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  gfx_view color_attachment_view = gfx_make_view(&(gfx_view_desc){
+    .image     = color_image,
+    .view_type = GFX_VIEWTYPE_COLOR_ATTACHMENT,
   });
 
   gfx_sampler color_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
@@ -110,9 +110,9 @@ int main(void) {
     .pixel_format = GFX_PIXELFORMAT_RGBA8,
   });
 
-  gfx_view grid_texture_view = gfx_make_view(&(gfx_image_view_desc){
-    .image = grid_image,
-    .type  = GFX_VIEWTYPE_TEXTURE,
+  gfx_view grid_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = grid_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
   });
 
   gfx_sampler grid_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
