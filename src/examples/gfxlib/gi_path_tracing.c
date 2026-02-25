@@ -1,5 +1,3 @@
-// clang-format on
-
 #include <assert.h>
 #include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
 #include <stdio.h>  // fprint()
@@ -99,6 +97,7 @@ typedef struct {
   // int triangle_idx;
   // int num_triangles;
   int depth;
+  bool leaf;
 } bvh_node_t;
 
 typedef struct {
@@ -111,6 +110,13 @@ typedef struct {
 } aabb_mesh_t;
 
 typedef struct {
+  vec3_t origin;
+  vec3_t dir;
+} ray_t;
+
+typedef struct {
+  vec3_t pos;
+  vec3_t forward;
   mat44_t view;
   mat44_t proj;
 } cam_state_t;
@@ -590,6 +596,8 @@ cam_state_t get_fps_camera_state(GLFWwindow* window, int w, int h, float dt){
       mat44_perspective_fov_rh(fov, aspect, clip_near, clip_far);
 
   return (cam_state_t){
+    .pos = cam_pos,
+    .forward = forward,
     .proj = cam_proj,
     .view = cam_view,
   };
@@ -652,6 +660,8 @@ cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
   mat44_t cam_view = mat44_look_at_rh(cam_pos, cam_target, world_up);
 
   cam_state_t cam_uniforms = {
+    .pos = cam_pos,
+    .forward = vec3_sub(cam_target, cam_pos),
     .proj = cam_proj,
     .view = cam_view,
   };
@@ -775,16 +785,19 @@ float centroid_on_axis(
 void split_bvh(bvh_node_t *nodes, int node_idx, vertex_t *vertices, int depth,
   int max_depth, int *out_num_nodes) {
 
-  if (depth >= max_depth)
+  if (depth >= max_depth) {
+    nodes[node_idx].leaf = true;
     return;
+  }
 
   bvh_node_t *node = &nodes[node_idx];
 
-  // Work in triangles, not vertices
   int num_tris = node->num_vertices / 3;
 
-  if (num_tris <= 1)
+  if (num_tris <= 1) {
+    nodes[node_idx].leaf = true;
     return;
+  }
 
   // Find longest axis
   float dx      = node->aabb.max_x - node->aabb.min_x;
@@ -880,6 +893,7 @@ void split_bvh(bvh_node_t *nodes, int node_idx, vertex_t *vertices, int depth,
     .vertex_idx   = left_vertex_idx,
     .num_vertices = left_num_vertices,
     .depth        = new_depth,
+    .leaf         = false,
   };
 
   nodes[right_idx] = (bvh_node_t){
@@ -889,6 +903,7 @@ void split_bvh(bvh_node_t *nodes, int node_idx, vertex_t *vertices, int depth,
     .vertex_idx = right_vertex_idx,
     .num_vertices = right_num_vertices,
     .depth        = new_depth,
+    .leaf         = false,
   };
 
   nodes[node_idx].left  = left_idx;
@@ -903,7 +918,7 @@ void split_bvh(bvh_node_t *nodes, int node_idx, vertex_t *vertices, int depth,
   split_bvh(nodes, right_idx, vertices, new_depth, max_depth, out_num_nodes);
 }
 
-bvh_result_t compute_bvh(vertex_t *vertices, int num_vertices, int max_depth) {
+bvh_result_t build_bvh(vertex_t *vertices, int num_vertices, int max_depth) {
   bvh_result_t result = {0};
 
   assert(vertices != NULL);
@@ -923,6 +938,7 @@ bvh_result_t compute_bvh(vertex_t *vertices, int num_vertices, int max_depth) {
   root->left         = -1;
   root->right        = -1;
   root->depth        = 0;
+  root->leaf         = false;
 
   int num_nodes = 1;
   int root_idx  = 0;
@@ -982,6 +998,150 @@ aabb_mesh_t get_aabb_mesh(aabb_t aabb) {
         return mesh;
 }
 
+bool intersect_aabb(const ray_t *ray, vec3_t bmin, vec3_t bmax) {
+  vec3_t inv_dir = {
+    .x = 1.0f / ray->dir.x, .y = 1.0f / ray->dir.y, .z = 1.0f / ray->dir.z};
+  vec3_t t0   = vec3_mul(vec3_sub(bmin, ray->origin), inv_dir);
+  vec3_t t1   = vec3_mul(vec3_sub(bmax, ray->origin), inv_dir);
+  vec3_t tmin = vec3_min(t0, t1);
+  vec3_t tmax = vec3_max(t0, t1);
+  float tnear = fmax(fmax(tmin.x, tmin.y), tmin.z);
+  float tfar  = fmin(fmin(tmax.x, tmax.y), tmax.z);
+
+  // tfar > 0 means box is not entirely behind the ray
+  // tnear can be negative (inside box) which is a valid hit
+  return tfar >= tnear && tfar > 0.0f;
+  // return (tfar >= tnear && tfar > 0.0) ? tnear : -1.0;
+}
+
+float intersect_triangle(const ray_t *ray, vec3_t v0, vec3_t v1, vec3_t v2) {
+  vec3_t e1 = vec3_sub(v1, v0);
+  vec3_t e2 = vec3_sub(v2, v0);
+  vec3_t h  = vec3_cross(ray->dir, e2);
+  float det = vec3_dot(e1, h);
+
+  if (fabsf(det) < 1e-8f)
+    return -1.0f; // ray parallel to triangle
+
+  float inv_det = 1.0f / det;
+  vec3_t s      = vec3_sub(ray->origin, v0);
+  float u       = vec3_dot(s, h) * inv_det;
+  if (u < 0.0f || u > 1.0f)
+    return -1.0f;
+
+  vec3_t q = vec3_cross(s, e1);
+  float v  = vec3_dot(ray->dir, q) * inv_det;
+  if (v < 0.0f || u + v > 1.0f)
+    return -1.0f;
+
+  float t = vec3_dot(e2, q) * inv_det;
+  return t > 0.0f ? t : -1.0f;
+}
+
+vec3_t float3_to_vec3(const float xyz[3]) {
+  return (vec3_t){.x = xyz[0], .y = xyz[1], .z = xyz[2]};
+}
+
+typedef struct {
+  int hit_node_idx;
+  int hit_vertex_idx;
+} hit_info_t;
+
+// Returns the distance to the nearest intersection so far
+// P(t) = origin + t * direction
+// where t = distance traveled
+float traverse_bvh(const ray_t *ray, vertex_t *vertices, bvh_node_t *nodes,
+  int node_idx, float closest_t, hit_info_t *out_hit_info) {
+  bvh_node_t *node = &nodes[node_idx];
+
+  vec3_t aabb_min = {
+    .x = node->aabb.min_x, .y = node->aabb.min_y, .z = node->aabb.min_z};
+  vec3_t aabb_max = {
+    .x = node->aabb.max_x, .y = node->aabb.max_y, .z = node->aabb.max_z};
+
+  if (!intersect_aabb(ray, aabb_min, aabb_max)) {
+    // No hit
+    return closest_t;
+  }
+
+  if (!node->leaf) {
+    // Traverse BVH
+    closest_t =
+      traverse_bvh(ray, vertices, nodes, node->left, closest_t, out_hit_info);
+    closest_t =
+      traverse_bvh(ray, vertices, nodes, node->right, closest_t, out_hit_info);
+  } else {
+    // Test triangles
+    for (int i = node->vertex_idx;
+      i < node->vertex_idx + node->num_vertices / 3; i++) {
+      vec3_t v0 = float3_to_vec3(vertices[i + 0].pos);
+      vec3_t v1 = float3_to_vec3(vertices[i + 1].pos);
+      vec3_t v2 = float3_to_vec3(vertices[i + 2].pos);
+
+      float t = intersect_triangle(ray, v0, v1, v2);
+      if (t > 0.0f && t < closest_t) {
+        closest_t                    = t;
+        out_hit_info->hit_vertex_idx = i;
+        out_hit_info->hit_node_idx   = node_idx;
+      }
+    }
+  }
+
+  return closest_t;
+}
+
+float traverse_bvh_visual(const ray_t *ray, vertex_t *vertices,
+  bvh_node_t *nodes, int node_idx, float closest_t, float bvh_depth,
+  hit_info_t *out_hit_info) {
+  bvh_node_t *node = &nodes[node_idx];
+
+  vec3_t aabb_min = {
+    .x = node->aabb.min_x, .y = node->aabb.min_y, .z = node->aabb.min_z};
+  vec3_t aabb_max = {
+    .x = node->aabb.max_x, .y = node->aabb.max_y, .z = node->aabb.max_z};
+
+  if (!intersect_aabb(ray, aabb_min, aabb_max)) {
+    // No hit
+    return closest_t;
+  }
+
+  if (node->depth >= 4) {
+    bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
+      .depth     = node->depth,
+      .max_depth = bvh_depth,
+      .num_tris  = node->num_vertices / 3,
+    };
+    gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
+    gfx_draw(node_idx * 36, 36, 0);
+  }
+
+  if (!node->leaf) {
+    // Traverse BVH
+    closest_t = traverse_bvh_visual(
+      ray, vertices, nodes, node->left, closest_t, bvh_depth, out_hit_info);
+    closest_t = traverse_bvh_visual(
+      ray, vertices, nodes, node->right, closest_t, bvh_depth, out_hit_info);
+
+  } else {
+    // Test triangles
+    for (int i = node->vertex_idx; i < node->vertex_idx + node->num_vertices;
+      i += 3) {
+      vec3_t v0 = float3_to_vec3(vertices[i + 0].pos);
+      vec3_t v1 = float3_to_vec3(vertices[i + 1].pos);
+      vec3_t v2 = float3_to_vec3(vertices[i + 2].pos);
+
+      float t = intersect_triangle(ray, v0, v1, v2);
+      if (t > 0.0f && t < closest_t) {
+        closest_t                    = t;
+        out_hit_info->hit_vertex_idx = i;
+        out_hit_info->hit_node_idx   = node_idx;
+      }
+    }
+  }
+
+  return closest_t;
+}
+
 int main(void) {
 
   glfwSetErrorCallback(error_callback);
@@ -1000,21 +1160,21 @@ int main(void) {
 
   gfx_init(&(gfx_config){.env = {.opengl = {0}}});
 
-  // model_t *stanford_dragon =
-  //   assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
-  // model_t *model        = assimp_import_model("assets/sponza/sponza.gltf");
-  model_t *model        = assimp_import_model("assets/teapot/teapot.fbx");
+  model_t *model =
+    assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
+  // model_t *model = assimp_import_model("assets/sponza/sponza.gltf");
+  // model_t *model        = assimp_import_model("assets/teapot/teapot.fbx");
   gfx_model_t gfx_model = make_gfx_model(model);
 
   // BVH
-  int max_depth      = 30;
+  int max_depth      = 100;
   int num_tris       = model->num_indices / 3;
   vertex_t *tri_soup = malloc(sizeof(vertex_t) * num_tris * 3);
   for (int i = 0; i < (int)model->num_indices; i++) {
     tri_soup[i] = model->vertices[model->indices[i]];
   }
 
-  bvh_result_t bvh_result = compute_bvh(tri_soup, num_tris * 3, max_depth);
+  bvh_result_t bvh_result = build_bvh(tri_soup, num_tris * 3, max_depth);
   printf("bvh_result.num_nodes: %i\n", bvh_result.num_nodes);
 
   vertex_t *bvh_aabb_verts =
@@ -1202,8 +1362,10 @@ int main(void) {
             "out vec4 FragColor;\n"
             "void main()\n"
             "{\n"
-            "   float alpha = 0.1 + 0.1 * float(depth) / float(max_depth);\n"
-            "   FragColor   = vec4(1.0, 1.0, 1.0, alpha);\n"
+            "   float t = 1-float(depth) /  float(max_depth);\n"
+            "   float alpha = 0.01 + t * 0.1;\n"
+            "   FragColor = vec4(1,1,1,alpha);\n"
+            // "   FragColor   = vec4(1.0, 1.0, 1.0, 0.1);\n"
             "}\n\0",
     .attributes =
       {
@@ -1254,7 +1416,7 @@ int main(void) {
           .is_test      = true,
           .is_write     = false,
           .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-          .compare_func = GFX_COMPARE_LEQUAL,
+          .compare_func = GFX_COMPARE_ALWAYS,
         },
       .cull = GFX_CULL_BACK,
       .colors[0] =
@@ -1330,7 +1492,7 @@ int main(void) {
           .is_test      = true,
           .is_write     = true,
           .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-          .compare_func = GFX_COMPARE_ALWAYS,
+          .compare_func = GFX_COMPARE_LEQUAL,
         },
       .cull = GFX_CULL_NONE,
       .colors[0] =
@@ -1339,13 +1501,13 @@ int main(void) {
           .pixel_format = GFX_PIXELFORMAT_RGBA8,
           .blend =
             {
-              .enabled          = true,
-              .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
-              .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              .op_rgb           = GFX_BLEND_ADD,
-              .src_factor_alpha = GFX_BLEND_ONE,
-              .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              .op_alpha         = GFX_BLEND_ADD,
+              .enabled = false,
+              // .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
+              // .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+              // .op_rgb           = GFX_BLEND_ADD,
+              // .src_factor_alpha = GFX_BLEND_ONE,
+              // .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+              // .op_alpha         = GFX_BLEND_ADD,
             },
         },
     });
@@ -1456,18 +1618,20 @@ int main(void) {
   int tab_pressed_last_frame   = GLFW_RELEASE;
   int space_pressed_last_frame = GLFW_RELEASE;
 
-  int render_mode_idx  = 0;
+  // int render_mode_idx  = 0;
   int num_camera_modes = 2;
-  int current_depth    = 0;
 
+  int current_depth       = 0;
   double last_change_time = get_time_seconds();
 
-  bvh_node_t *root                  = &bvh_result.nodes[0];
-  bvh_node_t *current_triangle_node = root;
-  int current_triangle_idx          = 0;
+  // bvh_node_t *root                  = &bvh_result.nodes[0];
+  // bvh_node_t *current_triangle_node = root;
+
+  int current_vertex_idx = 0;
 
   int camera_mode = 0;
 
+  srand(time(NULL));
   while (!glfwWindowShouldClose(window)) {
     // clang-format on
     double t1 = get_time_seconds();
@@ -1491,6 +1655,14 @@ int main(void) {
       if (current_depth >= bvh_depth) {
         current_depth = 0;
       }
+
+      // bool changed = false;
+      //
+      // while (!changed || current_vertex_idx < 0 ||
+      //        current_vertex_idx > num_tris - 1) {
+      //   current_vertex_idx = rand() % num_tris;
+      //   changed            = true;
+      // }
     }
     tab_pressed_last_frame = tab_state;
 
@@ -1523,10 +1695,10 @@ int main(void) {
     if (get_time_seconds() > last_change_time + 0.5f) {
       last_change_time = get_time_seconds();
       // current_triangle_node = &bvh_result.nodes[current_triangle_idx++];
-      current_depth++;
-      if (current_depth >= bvh_depth) {
-        current_depth = 0;
-      }
+      // current_depth++;
+      // if (current_depth >= bvh_depth) {
+      //   current_depth = 0;
+      // }
     }
 
     // gfx_use_pipeline(&bvh_tris_visualization_pipeline);
@@ -1566,41 +1738,70 @@ int main(void) {
       gfx_draw(gfx_m->index_offset, gfx_m->num_indices, 1);
     }
 
-    // Draw current BVH triangles
-    // gfx_use_pipeline(&bvh_tris_visualization_pipeline);
-    // gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    // gfx_use_bindings(&(gfx_bindings){
-    //   .vertex_buffer = bvh_sorted_vbuf,
-    // });
+    // for (int i = 0; i < bvh_result.num_nodes; i++) {
+    //   if (bvh_result.nodes[i].depth != current_depth) {
+    //     continue;
+    //   }
+    //
+    //   bvh_node_t *current_node = &bvh_result.nodes[i];
+    //
+    //   // Draw current BVH aabb
+    //   gfx_use_pipeline(&bvh_visualization_pipeline);
+    //   gfx_use_bindings(&(gfx_bindings){
+    //     .vertex_buffer = bvh_aabb_vbuf,
+    //   });
+    //
+    //   bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
+    //     .proj = cam_state.proj,
+    //     .view = cam_state.view,
+    //   };
+    //   bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
+    //     .depth     = current_node->depth,
+    //     .max_depth = bvh_depth,
+    //     .num_tris  = current_node->num_vertices / 3,
+    //   };
+    //
+    //   gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
+    //   gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
+    //   gfx_draw(i * 36, 36, 1);
+    // }
+
+    // vec3_t cam_to_target = vec3_normalize(vec3_sub(cam_target, cam_pos));
+
     // gfx_draw(current_triangle_node->vertex_idx,
     //   current_triangle_node->num_vertices, 1);
 
-    for (int i = 0; i < bvh_result.num_nodes; i++) {
-      if (bvh_result.nodes[i].depth != current_depth) {
-        continue;
-      }
+    gfx_use_pipeline(&bvh_visualization_pipeline);
+    gfx_use_bindings(&(gfx_bindings){
+      .vertex_buffer = bvh_aabb_vbuf,
+    });
+    bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
+      .proj = cam_state.proj,
+      .view = cam_state.view,
+    };
+    gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
+    vec3_t cam_forward = cam_state.forward;
+    const ray_t ray    = {.origin = cam_state.pos, .dir = cam_forward};
 
-      bvh_node_t *current_node = &bvh_result.nodes[i];
+    hit_info_t hit_info;
+    float t = traverse_bvh_visual(
+      &ray, tri_soup, bvh_result.nodes, 0, 1e30f, bvh_depth, &hit_info);
+    // float t =
+    //   traverse_bvh(&ray, tri_soup, bvh_result.nodes, 0, 1e30f, &hit_info);
 
-      // Draw current BVH aabb
-      gfx_use_pipeline(&bvh_visualization_pipeline);
+    if (t > 0 && hit_info.hit_vertex_idx != -1 && hit_info.hit_node_idx != -1) {
+      // printf("t: %f\n", t);
+
+      // Draw current BVH triangles
+      gfx_use_pipeline(&bvh_tris_visualization_pipeline);
+      gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
       gfx_use_bindings(&(gfx_bindings){
-        .vertex_buffer = bvh_aabb_vbuf,
+        .vertex_buffer = bvh_sorted_vbuf,
       });
 
-      bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
-        .proj = cam_state.proj,
-        .view = cam_state.view,
-      };
-      bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
-        .depth     = current_node->depth,
-        .max_depth = bvh_depth,
-        .num_tris  = current_node->num_vertices / 3,
-      };
-
-      gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
-      gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
-      gfx_draw(i * 36, 36, 1);
+      bvh_node_t *node = &bvh_result.nodes[hit_info.hit_node_idx];
+      gfx_draw(node->vertex_idx, node->num_vertices, 1);
+      // gfx_draw(hit_info.hit_vertex_idx, 3, 1);
     }
 
     gfx_end_pass(&pass);

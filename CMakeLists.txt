@@ -147,57 +147,72 @@ target_link_libraries(glfw_ex_basic_app
 #  ▀███▀  ██     ██  ██   ██████ ██ ██▄▄█▀ 
 
 # Hello Triangle Example
-add_executable(gfx_ex_hello-triangle
+add_executable(hello-triangle
   ${GFX_EXAMPLES_PATH}/hello-triangle.c
 )
-target_link_libraries(gfx_ex_hello-triangle
+target_link_libraries(hello-triangle
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
 # Post Processing Example
-add_executable(gfx_ex_post-processing
+add_executable(post-processing
   ${GFX_EXAMPLES_PATH}/post-processing.c
 )
-target_link_libraries(gfx_ex_post-processing
+target_link_libraries(post-processing
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
 # Compute Particles Example
-add_executable(gfx_ex_compute-particles
+add_executable(compute-particles
   ${GFX_EXAMPLES_PATH}/compute-particles.c
 )
-target_link_libraries(gfx_ex_compute-particles
+target_link_libraries(compute-particles
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
 )
 
 # Basic 3D-environment Example
-add_executable(gfx_ex_basic-3d-environment
+add_executable(basic-3d-environment
   ${GFX_EXAMPLES_PATH}/basic-3d-environment.c
 )
-target_link_libraries(gfx_ex_basic-3d-environment
+target_link_libraries(basic-3d-environment
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
   PRIVATE assimp 
   PRIVATE stb_image 
 )
-add_dependencies(gfx_ex_basic-3d-environment copy_assets)
+add_dependencies(basic-3d-environment copy_assets)
 
-# Path Tracing Example
-add_executable(gfx_ex_path_tracing
-  ${GFX_EXAMPLES_PATH}/path_tracing.c
+
+
+# BVH Example
+add_executable(bvh
+  ${GFX_EXAMPLES_PATH}/bvh.c
 )
-target_link_libraries(gfx_ex_path_tracing
+target_link_libraries(bvh
   PRIVATE gfx
   PRIVATE glfw
   PRIVATE glad
   PRIVATE assimp 
   PRIVATE stb_image 
 )
-add_dependencies(gfx_ex_path_tracing copy_assets)
+add_dependencies(bvh copy_assets)
+
+# Global Illumination Path Tracing Example
+add_executable(gi_path_tracing
+  ${GFX_EXAMPLES_PATH}/gi_path_tracing.c
+)
+target_link_libraries(gi_path_tracing
+  PRIVATE gfx
+  PRIVATE glfw
+  PRIVATE glad
+  PRIVATE assimp 
+  PRIVATE stb_image 
+)
+add_dependencies(gi_path_tracing copy_assets)
