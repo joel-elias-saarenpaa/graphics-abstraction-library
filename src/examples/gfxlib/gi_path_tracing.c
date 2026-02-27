@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h> // exit(), EXIT_FAILURE, EXIT_SUCCESS
 #include <stdio.h>  // fprint()
 #include <stdint.h> // uint16_t
@@ -22,25 +23,12 @@
 #include <assimp/postprocess.h> // Post processing flags
 #include <assimp/mesh.h>
 #include <assimp/vector3.h>
-// #include <assimp/material.h>
 
-static float cam_yaw   = 0.0f;
-static float cam_pitch = 0.0f;
-
-// static float cam_distance          = 800.0f;
-// static float original_cam_distance = 800.0f;
-// static float cam_distance_target   = 800.0f;
-// static vec3_t original_cam_target  = {278.0f, 273.0f, 279.6f};
-// static vec3_t cam_target           = {278.0f, 273.0f, 279.6f};
-
-static float cam_distance          = 2.0f;
-static float original_cam_distance = 2.0f;
-static float cam_distance_target   = 2.0f;
-static vec3_t original_cam_target  = {0, 0.7f, 0};
-static vec3_t cam_target           = {0, 0.7f, 0};
-
-static double last_mouse_x = 0, last_mouse_y = 0;
-static bool dragging_orbit = false;
+//  ██████ ██████  ██    ██     ████████ ██    ██ ██████  ███████ ███████ 
+// ██      ██   ██ ██    ██        ██     ██  ██  ██   ██ ██      ██      
+// ██      ██████  ██    ██        ██      ████   ██████  █████   ███████ 
+// ██      ██      ██    ██        ██       ██    ██      ██           ██ 
+//  ██████ ██       ██████         ██       ██    ██      ███████ ███████ 
 
 typedef struct {
   float pos[3];
@@ -94,8 +82,6 @@ typedef struct {
   int right;
   int vertex_idx;
   int num_vertices;
-  // int triangle_idx;
-  // int num_triangles;
   int depth;
   bool leaf;
 } bvh_node_t;
@@ -115,10 +101,21 @@ typedef struct {
 } ray_t;
 
 typedef struct {
+  int hit_node_idx;
+  int hit_vertex_idx;
+} hit_info_t;
+
+typedef struct {
   vec3_t pos;
   vec3_t forward;
+  vec3_t right;
+  vec3_t up;
+  float fov;
+  float aspect;
+  float near;
   mat44_t view;
   mat44_t proj;
+  bool changed;
 } cam_state_t;
 
 typedef struct {
@@ -127,196 +124,92 @@ typedef struct {
 } cam_uniforms_t;
 
 typedef struct {
-  mat44_t view;
-  mat44_t proj;
-} bvh_visualization_vert_unforms_t;
-
-typedef struct {
-  int depth;
-  int max_depth;
-  int num_tris;
-} bvh_visualization_frag_unforms_t;
-
-// Cornell Box geometry
-
-// clang-format off
-
-// Each triangle is 9 floats: v0(xyz) v1(xyz) v2(xyz)
-// Quads are split into 2 triangles (0,1,2) and (0,2,3)
-// Material indices: 0=white, 1=green, 2=red, 3=light
-
-// Helper macro: quad (4 vertices) -> 2 triangles
-// Layout per row: x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3
-// Triangle 1: v0,v1,v2  Triangle 2: v0,v2,v3
-
-
-// Total vertices: 96 (32 triangles x 3 vertices)
-// Normals are precalculated face normals
-static const vertex_t cornell_box_vertices[] = {
-  // // FLOOR (mat=0)
-  // {.pos={552.8f,0.0f,  0.0f}, .normal={0.000000f, 1.000000f,  0.000000f}}, // tri1
-  // {.pos={  0.0f,0.0f,  0.0f}, .normal={0.000000f, 1.000000f,  0.000000f}},
-  // {.pos={  0.0f,0.0f,559.2f}, .normal={0.000000f, 1.000000f,  0.000000f}},
-  // {.pos={  0.0f,0.0f,559.2f}, .normal={0.000000f, 1.000000f,  0.000000f}}, // tri2
-  // {.pos={549.6f,0.0f,559.2f}, .normal={0.000000f, 1.000000f,  0.000000f}},
-  // {.pos={552.8f,0.0f,  0.0f}, .normal={0.000000f, 1.000000f,  0.000000f}},
-  //
-  // // LIGHT (mat=3)
-  // {.pos={343.0f,548.8f,227.0f}, .normal={0.000000f,-1.000000f, 0.000000f}}, // tri1
-  // {.pos={343.0f,548.8f,332.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={213.0f,548.8f,332.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={213.0f,548.8f,332.0f}, .normal={0.000000f,-1.000000f, 0.000000f}}, // tri2
-  // {.pos={213.0f,548.8f,227.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={343.0f,548.8f,227.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  //
-  // // CEILING (mat=0)
-  // {.pos={556.0f,548.8f,  0.0f}, .normal={0.000000f,-1.000000f, 0.000000f}}, // tri1
-  // {.pos={556.0f,548.8f,559.2f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={  0.0f,548.8f,559.2f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={  0.0f,548.8f,559.2f}, .normal={0.000000f,-1.000000f, 0.000000f}}, // tri2
-  // {.pos={  0.0f,548.8f,  0.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  // {.pos={556.0f,548.8f,  0.0f}, .normal={0.000000f,-1.000000f, 0.000000f}},
-  //
-  // // BACK WALL (mat=0)
-  // {.pos={549.6f,  0.0f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}}, // tri1
-  // {.pos={  0.0f,  0.0f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}},
-  // {.pos={  0.0f,548.8f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}},
-  // {.pos={  0.0f,548.8f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}}, // tri2
-  // {.pos={556.0f,548.8f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}},
-  // {.pos={549.6f,  0.0f,559.2f}, .normal={0.000000f, 0.000000f,-1.000000f}},
-  //
-  // // RIGHT WALL (green, mat=1)
-  // {.pos={0.0f,  0.0f,559.2f}, .normal={1.000000f, 0.000000f, 0.000000f}}, // tri1
-  // {.pos={0.0f,  0.0f,  0.0f}, .normal={1.000000f, 0.000000f, 0.000000f}},
-  // {.pos={0.0f,548.8f,  0.0f}, .normal={1.000000f, 0.000000f, 0.000000f}},
-  // {.pos={0.0f,548.8f,  0.0f}, .normal={1.000000f, 0.000000f, 0.000000f}}, // tri2
-  // {.pos={0.0f,548.8f,559.2f}, .normal={1.000000f, 0.000000f, 0.000000f}},
-  // {.pos={0.0f,  0.0f,559.2f}, .normal={1.000000f, 0.000000f, 0.000000f}},
-  //
-  // // LEFT WALL (red, mat=2)
-  // {.pos={552.8f,  0.0f,  0.0f}, .normal={-0.999916f, 0.011661f,-0.005722f}}, // tri1
-  // {.pos={549.6f,  0.0f,559.2f}, .normal={-0.999916f, 0.011661f,-0.005722f}},
-  // {.pos={556.0f,548.8f,559.2f}, .normal={-0.999916f, 0.011661f,-0.005722f}},
-  // {.pos={556.0f,548.8f,559.2f}, .normal={-0.999983f, 0.005831f, 0.000000f}}, // tri2
-  // {.pos={556.0f,548.8f,  0.0f}, .normal={-0.999983f, 0.005831f, 0.000000f}},
-  // {.pos={552.8f,  0.0f,  0.0f}, .normal={-0.999983f, 0.005831f, 0.000000f}},
-
-  // SHORT BLOCK top (mat=0)
-  {.pos={130.0f,165.0f, 65.0f}, .normal={0.000000f, 1.000000f, 0.000000f}}, // tri1
-  {.pos={ 82.0f,165.0f,225.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={240.0f,165.0f,272.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={240.0f,165.0f,272.0f}, .normal={0.000000f, 1.000000f, 0.000000f}}, // tri2
-  {.pos={290.0f,165.0f,114.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={130.0f,165.0f, 65.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-
-  // SHORT BLOCK right (mat=0)
-  {.pos={290.0f,  0.0f,114.0f}, .normal={0.953400f, 0.000000f, 0.301709f}}, // tri1
-  {.pos={290.0f,165.0f,114.0f}, .normal={0.953400f, 0.000000f, 0.301709f}},
-  {.pos={240.0f,165.0f,272.0f}, .normal={0.953400f, 0.000000f, 0.301709f}},
-  {.pos={240.0f,165.0f,272.0f}, .normal={0.953400f, 0.000000f, 0.301709f}}, // tri2
-  {.pos={240.0f,  0.0f,272.0f}, .normal={0.953400f, 0.000000f, 0.301709f}},
-  {.pos={290.0f,  0.0f,114.0f}, .normal={0.953400f, 0.000000f, 0.301709f}},
-
-  // SHORT BLOCK front (mat=0)
-  {.pos={130.0f,  0.0f, 65.0f}, .normal={0.292826f, 0.000000f,-0.956166f}}, // tri1
-  {.pos={130.0f,165.0f, 65.0f}, .normal={0.292826f, 0.000000f,-0.956166f}},
-  {.pos={290.0f,165.0f,114.0f}, .normal={0.292826f, 0.000000f,-0.956166f}},
-  {.pos={290.0f,165.0f,114.0f}, .normal={0.292826f, 0.000000f,-0.956166f}}, // tri2
-  {.pos={290.0f,  0.0f,114.0f}, .normal={0.292826f, 0.000000f,-0.956166f}},
-  {.pos={130.0f,  0.0f, 65.0f}, .normal={0.292826f, 0.000000f,-0.956166f}},
-
-  // SHORT BLOCK left (mat=0)
-  {.pos={ 82.0f,  0.0f,225.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}}, // tri1
-  {.pos={ 82.0f,165.0f,225.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}},
-  {.pos={130.0f,165.0f, 65.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}},
-  {.pos={130.0f,165.0f, 65.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}}, // tri2
-  {.pos={130.0f,  0.0f, 65.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}},
-  {.pos={ 82.0f,  0.0f,225.0f}, .normal={-0.957826f, 0.000000f,-0.287348f}},
-
-  // SHORT BLOCK back (mat=0)
-  {.pos={240.0f,  0.0f,272.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}}, // tri1
-  {.pos={240.0f,165.0f,272.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}},
-  {.pos={ 82.0f,165.0f,225.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}},
-  {.pos={ 82.0f,165.0f,225.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}}, // tri2
-  {.pos={ 82.0f,  0.0f,225.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}},
-  {.pos={240.0f,  0.0f,272.0f}, .normal={-0.285121f, 0.000000f, 0.958492f}},
-
-  // TALL BLOCK top (mat=0)
-  {.pos={423.0f,330.0f,247.0f}, .normal={0.000000f, 1.000000f, 0.000000f}}, // tri1
-  {.pos={265.0f,330.0f,296.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={314.0f,330.0f,456.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={314.0f,330.0f,456.0f}, .normal={0.000000f, 1.000000f, 0.000000f}}, // tri2
-  {.pos={472.0f,330.0f,406.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-  {.pos={423.0f,330.0f,247.0f}, .normal={0.000000f, 1.000000f, 0.000000f}},
-
-  // TALL BLOCK right (mat=0)
-  {.pos={423.0f,  0.0f,247.0f}, .normal={0.955649f, 0.000000f,-0.294508f}}, // tri1
-  {.pos={423.0f,330.0f,247.0f}, .normal={0.955649f, 0.000000f,-0.294508f}},
-  {.pos={472.0f,330.0f,406.0f}, .normal={0.955649f, 0.000000f,-0.294508f}},
-  {.pos={472.0f,330.0f,406.0f}, .normal={0.955649f, 0.000000f,-0.294508f}}, // tri2
-  {.pos={472.0f,  0.0f,406.0f}, .normal={0.955649f, 0.000000f,-0.294508f}},
-  {.pos={423.0f,  0.0f,247.0f}, .normal={0.955649f, 0.000000f,-0.294508f}},
-
-  // TALL BLOCK back (mat=0)
-  {.pos={472.0f,  0.0f,406.0f}, .normal={0.301709f, 0.000000f, 0.953400f}}, // tri1
-  {.pos={472.0f,330.0f,406.0f}, .normal={0.301709f, 0.000000f, 0.953400f}},
-  {.pos={314.0f,330.0f,456.0f}, .normal={0.301709f, 0.000000f, 0.953400f}},
-  {.pos={314.0f,330.0f,456.0f}, .normal={0.301709f, 0.000000f, 0.953400f}}, // tri2
-  {.pos={314.0f,  0.0f,456.0f}, .normal={0.301709f, 0.000000f, 0.953400f}},
-  {.pos={472.0f,  0.0f,406.0f}, .normal={0.301709f, 0.000000f, 0.953400f}},
-
-  // TALL BLOCK left (mat=0)
-  {.pos={314.0f,  0.0f,456.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}}, // tri1
-  {.pos={314.0f,330.0f,456.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}},
-  {.pos={265.0f,330.0f,296.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}},
-  {.pos={265.0f,330.0f,296.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}}, // tri2
-  {.pos={265.0f,  0.0f,296.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}},
-  {.pos={314.0f,  0.0f,456.0f}, .normal={-0.956166f, 0.000000f, 0.292826f}},
-
-  // TALL BLOCK front (mat=0)
-  {.pos={265.0f,  0.0f,296.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}}, // tri1
-  {.pos={265.0f,330.0f,296.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}},
-  {.pos={423.0f,330.0f,247.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}},
-  {.pos={423.0f,330.0f,247.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}}, // tri2
-  {.pos={423.0f,  0.0f,247.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}},
-  {.pos={265.0f,  0.0f,296.0f}, .normal={-0.296209f, 0.000000f,-0.955123f}},
-};
-
-
-// Per triangle
-static const int cornell_box_material_indices[] = {
-  0, 0,       // floor
-  3, 3,       // light
-  0, 0,       // ceiling
-  0, 0,       // back wall
-  1, 1,       // right wall (green)
-  2, 2,       // left wall (red)
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // short block (5 faces x 2 tris)
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // tall block  (5 faces x 2 tris)
-};
-
-// Total triangles
-static const int cornell_box_triangle_count = sizeof(cornell_box_material_indices) / sizeof(int);
-
-// Total vertices
-static const int cornell_box_vertex_count = sizeof(cornell_box_vertices) / sizeof(vertex_t);
-
-// Materials: albedo RGB + emission RGB
-// Index: 0=white, 1=green, 2=red, 3=light
-static const float cornell_box_materials[][6] = {
-  { 0.73f, 0.73f, 0.73f,   0.0f,  0.0f,  0.0f },  // 0: white
-  { 0.12f, 0.45f, 0.15f,   0.0f,  0.0f,  0.0f },  // 1: green
-  { 0.65f, 0.05f, 0.05f,   0.0f,  0.0f,  0.0f },  // 2: red
-  { 0.73f, 0.73f, 0.73f,  15.0f, 15.0f, 15.0f },  // 3: light
-};
-
-
+  int step_width;
+} denoise_uniforms_t;
 
 typedef struct {
   size_t vertices;
   size_t indices;
   size_t meshes;
 } model_alloc_size_t;
+
+//  ██████  ██████  ██    ██     ████████ ██    ██ ██████  ███████ ███████ 
+// ██       ██   ██ ██    ██        ██     ██  ██  ██   ██ ██      ██      
+// ██   ███ ██████  ██    ██        ██      ████   ██████  █████   ███████ 
+// ██    ██ ██      ██    ██        ██       ██    ██      ██           ██ 
+//  ██████  ██       ██████         ██       ██    ██      ███████ ███████ 
+
+typedef struct {
+  vec4_t pos;
+  vec4_t normal;
+} gpu_vertex_t;
+
+typedef struct {
+  gpu_vertex_t vertices[3];
+} gpu_triangle_t;
+
+// typedef struct {
+//   vec4_t min;
+//   vec4_t max;
+// } gpu_aabb_t;
+
+typedef struct {
+  // min xyz, child nodes (left = bits 0-15, right = bits = 16-31)
+  vec4_t packed_0;
+  // max xyz, leaf data (tri_idx =  bits 0-27, num_tris = 32-31)
+  vec4_t packed_1;
+  // gpu_aabb_t aabb;
+  // int left;
+  // int right;
+  // int triange_idx;
+  // int num_triangles;
+} gpu_bvh_node_t;
+
+typedef struct {
+  vec4_t position;
+  vec4_t forward;
+  vec4_t right;
+  vec4_t up;
+  float fov;
+  float aspect;
+  float near;
+  float _pad;
+} gpu_camera_t;
+
+typedef struct {
+  uint32_t frame_index;
+  uint32_t samples_per_frame;
+  uint32_t max_bounces;
+  uint32_t render_mode;
+  uint32_t _pad;
+} gpu_frame_t;
+
+vec4_t vec3to4(vec3_t vec3) {
+  return (vec4_t){
+    .x = vec3.x,
+    .y = vec3.y,
+    .z = vec3.z,
+    .w = 0,
+  };
+}
+
+// ████████ ██ ███    ███ ███████ 
+//    ██    ██ ████  ████ ██      
+//    ██    ██ ██ ████ ██ █████ 
+//    ██    ██ ██  ██  ██ ██    
+//    ██    ██ ██      ██ ███████ 
+
+double get_time_seconds() {
+  struct timespec ts;
+  timespec_get(&ts, TIME_UTC);
+  return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+//  █████  ███████ ███████ ██ ███    ███ ██████ 
+// ██   ██ ██      ██      ██ ████  ████ ██   ██ 
+// ███████ ███████ ███████ ██ ██ ████ ██ ██████  
+// ██   ██      ██      ██ ██ ██  ██  ██ ██     
+// ██   ██ ███████ ███████ ██ ██      ██ ██ 
 
 static model_alloc_size_t get_buffer_sizes_for_model(
   const struct aiNode *node, const struct aiScene *scene) {
@@ -357,8 +250,8 @@ static model_t *alloc_model(const struct aiScene *scene) {
   m->num_vertices = 0;
   m->indices      = malloc(total_alloc_size.indices);
   m->num_indices  = 0;
-  m->meshes     = malloc(total_alloc_size.meshes);
-  m->num_meshes = 0;
+  m->meshes       = malloc(total_alloc_size.meshes);
+  m->num_meshes   = 0;
 
   return m;
 }
@@ -418,7 +311,6 @@ void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
       } else {
         v->normal = (vec3_t){1, 0, 0};
       }
-
     }
 
     // Indices and Mesh Ranges
@@ -433,14 +325,13 @@ void assimp_process_node(const struct aiNode *node, const struct aiScene *scene,
     mesh_t *mesh       = &model->meshes[model->num_meshes++];
     mesh->index_offset = mesh_idx_offset;
     mesh->num_indices  = model->num_indices - mesh_idx_offset;
-      }
+  }
 
   // Process children
   for (unsigned int i = 0; i < node->mNumChildren; i++) {
     assimp_process_node(node->mChildren[i], scene, model, node_transform);
   }
 }
-
 
 model_t *assimp_import_model(const char *model_file_path) {
   // Start the import on the given file with some example postprocessing
@@ -449,7 +340,7 @@ model_t *assimp_import_model(const char *model_file_path) {
   // -https://the-asset-importer-lib-documentation.readthedocs.io/en/latest/usage/use_the_lib.html
   unsigned int ai_import_flags = 0;
   ai_import_flags |= aiProcess_CalcTangentSpace;
-  // ai_import_flags |= aiProcess_GenSmoothNormals;
+  ai_import_flags |= aiProcess_GenSmoothNormals;
   ai_import_flags |= aiProcess_Triangulate;
   ai_import_flags |= aiProcess_JoinIdenticalVertices;
   ai_import_flags |= aiProcess_FlipUVs; // for OpenGL
@@ -487,7 +378,7 @@ void free_model(model_t *m) {
   free(m);
 }
 
-gfx_model_t make_gfx_model(model_t *model){
+gfx_model_t make_gfx_model(model_t *model) {
   gfx_model_t gfx_model;
 
   gfx_model.transform = mat44_identity();
@@ -518,12 +409,30 @@ gfx_model_t make_gfx_model(model_t *model){
   return gfx_model;
 }
 
-cam_state_t get_fps_camera_state(GLFWwindow* window, int w, int h, float dt){
+//  ██████  █████  ███    ███ ███████ ██████   █████ 
+// ██      ██   ██ ████  ████ ██      ██   ██ ██   ██ 
+// ██      ███████ ██ ████ ██ █████   ██████  ███████ 
+// ██      ██   ██ ██  ██  ██ ██      ██   ██ ██   ██ 
+//  ██████ ██   ██ ██      ██ ███████ ██   ██ ██   ██ 
+
+static float cam_yaw   = 180.0f;
+static float cam_pitch = 0.0f;
+
+static float cam_distance        = 2.0f;
+static float cam_distance_target = 2.0f;
+static vec3_t cam_target         = {0, 0.6f, 0};
+
+static double last_mouse_x = 0, last_mouse_y = 0;
+static bool dragging_orbit = false;
+
+cam_state_t get_fps_camera_state(GLFWwindow *window, int w, int h, float dt) {
   static vec3_t cam_pos      = {1.0f, 1.0f, 1.0f}; // initial position
   static float yaw           = -90.0f; // rotation around Y axis (degrees)
   static float pitch         = 0.0f;   // rotation around X axis (degrees)
   static double last_mouse_x = 0.0, last_mouse_y = 0.0;
   static int first_mouse = 1;
+
+  vec3_t old_pos = cam_pos;
 
   // Mouse sensitivity
   const float sensitivity = 0.1f;
@@ -584,31 +493,45 @@ cam_state_t get_fps_camera_state(GLFWwindow* window, int w, int h, float dt){
   if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
     cam_pos = vec3_add(cam_pos, vec3_fmul(speed, right));
 
+  if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS)
+    cam_pos = vec3_add(cam_pos, vec3_fmul(speed, world_up));
+  if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS)
+    cam_pos = vec3_sub(cam_pos, vec3_fmul(speed, world_up));
+
   // Build view matrix
   mat44_t cam_view = mat44_look_at_rh(cam_pos, vec3_add(cam_pos, forward), up);
 
+  float fov        = vecmath_radians(60.0f);
+  float aspect     = (float)w / (float)h;
+  float clip_near  = 0.01f;
+  float clip_far   = 1000.0f;
+  mat44_t cam_proj = mat44_perspective_fov_rh(fov, aspect, clip_near, clip_far);
 
-    float fov       = vecmath_radians(60.0f);
-    float aspect    = (float)w / (float)h;
-    float clip_near = 0.01f;
-    float clip_far  = 1000.0f;
-    mat44_t cam_proj =
-      mat44_perspective_fov_rh(fov, aspect, clip_near, clip_far);
+  bool changed = fabs(xoffset) >= 0.0001f || fabs(yoffset) >= 0.0001f ||
+                 fabs(vec3_distance(old_pos, cam_pos)) >= 0.0001f;
 
   return (cam_state_t){
-    .pos = cam_pos,
+    .pos     = cam_pos,
     .forward = forward,
-    .proj = cam_proj,
-    .view = cam_view,
+    .right   = right,
+    .up      = up,
+    .fov     = 60.0f,
+    .aspect  = aspect,
+    .near    = clip_near,
+    .proj    = cam_proj,
+    .view    = cam_view,
+    .changed = changed,
   };
 }
 
-cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
+cam_state_t get_orbit_camera_state(GLFWwindow *window, int w, int h, float dt) {
   double mouse_x, mouse_y;
 
   glfwGetCursorPos(window, &mouse_x, &mouse_y);
 
-  // Orbital drag 
+  bool changed = false;
+
+  // Orbital drag
   if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS ||
       glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS ||
       glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) {
@@ -619,6 +542,7 @@ cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
       cam_pitch += dy;
       cam_pitch = fmaxf(-89.0f, fminf(89.0f, cam_pitch));
     }
+    changed        = true;
     dragging_orbit = true;
   } else {
     dragging_orbit = false;
@@ -628,7 +552,8 @@ cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
 
   float fov        = vecmath_radians(60.0f);
   float aspect     = (float)w / (float)h;
-  mat44_t cam_proj = mat44_perspective_fov_rh(fov, aspect, 0.1f, 10000.0f);
+  float near       = 0.1f;
+  mat44_t cam_proj = mat44_perspective_fov_rh(fov, aspect, near, 10000.0f);
 
   float yaw_r   = vecmath_radians(cam_yaw);
   float pitch_r = vecmath_radians(cam_pitch);
@@ -638,16 +563,9 @@ cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
   cam_distance =
     cam_distance + (cam_distance_target - cam_distance) * lerp_speed;
 
-  // // Reset
-  // if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) {
-  //   cam_distance        = original_cam_distance;
-  //   cam_distance_target = original_cam_distance;
-  //   cam_target          = original_cam_target;
-  //   cam_pitch           = 0;
-  //   cam_yaw             = 0;
-  //   pitch_r             = 0;
-  //   yaw_r               = 0;
-  // }
+  if (fabs(cam_distance_target - cam_distance) >= 0.1f) {
+    changed = true;
+  }
 
   const vec3_t world_up = {0.0f, 1.0f, 0.0f};
 
@@ -659,15 +577,46 @@ cam_state_t get_orbit_camera_state(GLFWwindow* window, int w, int h, float dt){
 
   mat44_t cam_view = mat44_look_at_rh(cam_pos, cam_target, world_up);
 
+  vec3_t forward = vec3_normalize(vec3_sub(cam_target, cam_pos));
+  vec3_t right   = vec3_normalize(vec3_cross(forward, world_up));
+  vec3_t up      = vec3_normalize(vec3_cross(right, forward));
+
   cam_state_t cam_uniforms = {
-    .pos = cam_pos,
-    .forward = vec3_sub(cam_target, cam_pos),
-    .proj = cam_proj,
-    .view = cam_view,
+    .pos     = cam_pos,
+    .forward = forward,
+    .right   = right,
+    .up      = up,
+    .fov     = 60.0f,
+    .aspect  = aspect,
+    .near    = near,
+    .proj    = cam_proj,
+    .view    = cam_view,
+    .changed = changed,
   };
 
   return cam_uniforms;
 }
+
+gpu_camera_t get_gpu_camera(cam_state_t state) {
+  gpu_camera_t gpu_cam = {
+    .position = vec3to4(state.pos),
+    .forward  = vec3to4(state.forward),
+    .right    = vec3to4(state.right),
+    .up       = vec3to4(state.up),
+    .fov      = state.fov,
+    .aspect   = state.aspect,
+    .near     = state.near,
+    ._pad     = 0,
+  };
+
+  return gpu_cam;
+}
+
+//  ██████  ██      ███████ ██     ██ 
+// ██       ██      ██      ██     ██ 
+// ██   ███ ██      █████   ██  █  ██ 
+// ██    ██ ██      ██      ██ ███ ██ 
+//  ██████  ███████ ██       ███ ███  
 
 static void error_callback(int error, const char *description) {
   (void)error;
@@ -681,7 +630,6 @@ static void key_callback(
   if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
     glfwSetWindowShouldClose(window, GLFW_TRUE);
 }
-
 
 static void scroll_callback(
   GLFWwindow *window, double xoffset, double yoffset) {
@@ -697,24 +645,40 @@ GLFWwindow *make_glfw_window(const char *title, int window_w, int window_h) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  GLFWmonitor *monitor    = glfwGetPrimaryMonitor();
-  const GLFWvidmode *mode = glfwGetVideoMode(monitor);
-  glfwWindowHint(GLFW_RED_BITS, mode->redBits);
-  glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
-  glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
-  glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+  GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+
+  glfwWindowHint(GLFW_RED_BITS, 10);
+  glfwWindowHint(GLFW_GREEN_BITS, 10);
+  glfwWindowHint(GLFW_BLUE_BITS, 10);
 
   GLFWwindow *window = NULL;
 
-  const int window_mode = 0;
+  const int window_mode = 1;
   switch (window_mode) {
   case 0: {
     // Windowed fullscreen
+    const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+    glfwWindowHint(GLFW_RED_BITS, mode->redBits);
+    glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
+    glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
+    glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+
     window_w = mode->width;
     window_h = mode->height;
     break;
   }
   case 1: {
+    // Exclusive fullscreen
+    int xpos, ypos, width, height;
+    glfwGetMonitorWorkarea(monitor, &xpos, &ypos, &width, &height);
+    // window_w = width;
+    // window_h = height;
+    window_w = width;
+    window_h = height;
+
+    break;
+  }
+  case 2: {
     // Windowed
     monitor = NULL;
     break;
@@ -736,19 +700,18 @@ GLFWwindow *make_glfw_window(const char *title, int window_w, int window_h) {
     glfwSetWindowUserPointer(window, &cam_distance_target);
     glfwSetScrollCallback(window, scroll_callback);
 
-    glfwSwapInterval(1); // vsync
+    // glfwSwapInterval(1); // vsync
+    glfwSwapInterval(0);
   }
 
   return window;
 }
 
-// clang-format on
-
-double get_time_seconds() {
-  struct timespec ts;
-  timespec_get(&ts, TIME_UTC);
-  return ts.tv_sec + ts.tv_nsec * 1e-9;
-}
+// ██████  ██    ██ ██   ██ 
+// ██   ██ ██    ██ ██   ██ 
+// ██████  ██    ██ ███████ 
+// ██   ██  ██  ██  ██   ██ 
+// ██████    ████   ██   ██ 
 
 aabb_t compute_aabb(
   const vertex_t *vertices, int base_vertex_idx, int num_vertices) {
@@ -780,6 +743,237 @@ float centroid_on_axis(
     result += vertices[base_vertex_idx + i].pos[axis];
   result /= num_vertices;
   return result;
+}
+
+void split_bvh_sah(bvh_node_t *nodes, int node_idx, vertex_t *vertices,
+  int depth, int max_depth, int *out_num_nodes, int *out_tree_depth) {
+
+#define SAH_BINS 16
+#define SAH_LEAF_COST 1.0f
+
+  if (depth > *out_tree_depth) {
+    *out_tree_depth = depth;
+  }
+
+  // if (depth >= max_depth) {
+  //   nodes[node_idx].leaf = true;
+  //   return;
+  // }
+
+  bvh_node_t *node = &nodes[node_idx];
+  int num_tris     = node->num_vertices / 3;
+
+  // Note: GPU nodes can only have up to 4 bits to represent the num of
+  // triangles
+  if (num_tris < 16) {
+    nodes[node_idx].leaf = true;
+    return;
+  }
+
+  // SAH: find best axis + split plane
+
+  float axis_min[3] = {node->aabb.min_x, node->aabb.min_y, node->aabb.min_z};
+  float axis_max[3] = {node->aabb.max_x, node->aabb.max_y, node->aabb.max_z};
+
+  float parent_sa =
+    2.0f * ((axis_max[0] - axis_min[0]) * (axis_max[1] - axis_min[1]) +
+             (axis_max[1] - axis_min[1]) * (axis_max[2] - axis_min[2]) +
+             (axis_max[0] - axis_min[0]) * (axis_max[2] - axis_min[2]));
+
+  float best_cost      = FLT_MAX;
+  int best_axis        = -1;
+  float best_split_pos = 0.0f;
+
+  for (int axis = 0; axis < 3; axis++) {
+    float lo = axis_min[axis];
+    float hi = axis_max[axis];
+    if (hi - lo < 1e-6f)
+      continue;
+
+    for (int b = 1; b < SAH_BINS; b++) {
+      float split = lo + (hi - lo) * ((float)b / SAH_BINS);
+
+      aabb_t la = {FLT_MAX, FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX};
+      aabb_t ra = {FLT_MAX, FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX};
+      int lc = 0, rc = 0;
+
+      for (int i = 0; i < num_tris; i++) {
+        int base = node->vertex_idx + i * 3;
+        float c  = (vertices[base].pos[axis] + vertices[base + 1].pos[axis] +
+                    vertices[base + 2].pos[axis]) /
+                  3.0f;
+
+        aabb_t ta = compute_aabb(vertices, base, 3);
+
+        if (c < split) {
+          lc++;
+          la.min_x = fminf(la.min_x, ta.min_x);
+          la.min_y = fminf(la.min_y, ta.min_y);
+          la.min_z = fminf(la.min_z, ta.min_z);
+          la.max_x = fmaxf(la.max_x, ta.max_x);
+          la.max_y = fmaxf(la.max_y, ta.max_y);
+          la.max_z = fmaxf(la.max_z, ta.max_z);
+        } else {
+          rc++;
+          ra.min_x = fminf(ra.min_x, ta.min_x);
+          ra.min_y = fminf(ra.min_y, ta.min_y);
+          ra.min_z = fminf(ra.min_z, ta.min_z);
+          ra.max_x = fmaxf(ra.max_x, ta.max_x);
+          ra.max_y = fmaxf(ra.max_y, ta.max_y);
+          ra.max_z = fmaxf(ra.max_z, ta.max_z);
+        }
+      }
+
+      if (lc == 0 || rc == 0)
+        continue;
+
+      float sa_l = 2.0f * ((la.max_x - la.min_x) * (la.max_y - la.min_y) +
+                            (la.max_y - la.min_y) * (la.max_z - la.min_z) +
+                            (la.max_x - la.min_x) * (la.max_z - la.min_z));
+      float sa_r = 2.0f * ((ra.max_x - ra.min_x) * (ra.max_y - ra.min_y) +
+                            (ra.max_y - ra.min_y) * (ra.max_z - ra.min_z) +
+                            (ra.max_x - ra.min_x) * (ra.max_z - ra.min_z));
+
+      float cost = (lc * sa_l + rc * sa_r) / parent_sa;
+
+      if (cost < best_cost) {
+        best_cost      = cost;
+        best_axis      = axis;
+        best_split_pos = split;
+      }
+    }
+  }
+
+  // If SAH found no beneficial split, or it's cheaper to just be a leaf, stop
+  if (best_axis == -1 || best_cost >= SAH_LEAF_COST * num_tris) {
+    nodes[node_idx].leaf = true;
+    return;
+  }
+
+  // Partition triangles around best split
+
+  vertex_t *tmp_verts = malloc(sizeof(vertex_t) * node->num_vertices);
+  int left_count = 0, right_count = 0;
+
+  // Count
+  for (int i = 0; i < num_tris; i++) {
+    int base = node->vertex_idx + i * 3;
+    float c =
+      (vertices[base].pos[best_axis] + vertices[base + 1].pos[best_axis] +
+        vertices[base + 2].pos[best_axis]) /
+      3.0f;
+    if (c < best_split_pos)
+      left_count++;
+    else
+      right_count++;
+  }
+
+  // Shouldn't happen given the checks above, but guard anyway
+  if (left_count == 0 || right_count == 0) {
+    left_count  = num_tris / 2;
+    right_count = num_tris - left_count;
+
+    // Fall back to centroid sort on longest axis
+    float dx  = axis_max[0] - axis_min[0];
+    float dy  = axis_max[1] - axis_min[1];
+    float dz  = axis_max[2] - axis_min[2];
+    best_axis = (dx >= dy && dx >= dz) ? 0 : (dy >= dz) ? 1 : 2;
+
+    // Simple insertion sort on centroids (small n, good enough as fallback)
+    int *order  = malloc(num_tris * sizeof(int));
+    float *keys = malloc(num_tris * sizeof(float));
+    for (int i = 0; i < num_tris; i++) {
+      order[i] = i;
+      int base = node->vertex_idx + i * 3;
+      keys[i] =
+        (vertices[base].pos[best_axis] + vertices[base + 1].pos[best_axis] +
+          vertices[base + 2].pos[best_axis]) /
+        3.0f;
+    }
+    for (int i = 1; i < num_tris; i++) {
+      float k = keys[i];
+      int o = order[i], j = i - 1;
+      while (j >= 0 && keys[j] > k) {
+        keys[j + 1]  = keys[j];
+        order[j + 1] = order[j];
+        j--;
+      }
+      keys[j + 1]  = k;
+      order[j + 1] = o;
+    }
+    for (int i = 0; i < num_tris; i++) {
+      int src = node->vertex_idx + order[i] * 3;
+      for (int v = 0; v < 3; v++)
+        tmp_verts[i * 3 + v] = vertices[src + v];
+    }
+    free(order);
+    free(keys);
+    memcpy(&vertices[node->vertex_idx], tmp_verts,
+      sizeof(vertex_t) * node->num_vertices);
+    free(tmp_verts);
+
+  } else {
+    // Stable partition into tmp then copy back
+    int li = 0, ri = left_count;
+    for (int i = 0; i < num_tris; i++) {
+      int base = node->vertex_idx + i * 3;
+      float c =
+        (vertices[base].pos[best_axis] + vertices[base + 1].pos[best_axis] +
+          vertices[base + 2].pos[best_axis]) /
+        3.0f;
+      int dst = (c < best_split_pos) ? li++ : ri++;
+      for (int v = 0; v < 3; v++)
+        tmp_verts[dst * 3 + v] = vertices[base + v];
+    }
+    memcpy(&vertices[node->vertex_idx], tmp_verts,
+      sizeof(vertex_t) * node->num_vertices);
+    free(tmp_verts);
+  }
+
+  //  Allocate and fill child nodes
+
+  const int new_depth = depth + 1;
+
+  int left_idx  = (*out_num_nodes)++;
+  int right_idx = (*out_num_nodes)++;
+
+  int left_vertex_idx    = node->vertex_idx;
+  int left_num_vertices  = left_count * 3;
+  int right_vertex_idx   = node->vertex_idx + left_num_vertices;
+  int right_num_vertices = right_count * 3;
+
+  nodes[left_idx] = (bvh_node_t){
+    .aabb         = compute_aabb(vertices, left_vertex_idx, left_num_vertices),
+    .left         = -1,
+    .right        = -1,
+    .vertex_idx   = left_vertex_idx,
+    .num_vertices = left_num_vertices,
+    .depth        = new_depth,
+    .leaf         = false,
+  };
+  nodes[right_idx] = (bvh_node_t){
+    .aabb       = compute_aabb(vertices, right_vertex_idx, right_num_vertices),
+    .left       = -1,
+    .right      = -1,
+    .vertex_idx = right_vertex_idx,
+    .num_vertices = right_num_vertices,
+    .depth        = new_depth,
+    .leaf         = false,
+  };
+
+  // Re-fetch node pointer — realloc-style growth would invalidate it, but
+  // since you pre-alloc the full node array this is safe.
+  nodes[node_idx].left  = left_idx;
+  nodes[node_idx].right = right_idx;
+  nodes[node_idx].leaf  = false;
+
+  split_bvh_sah(nodes, left_idx, vertices, new_depth, max_depth, out_num_nodes,
+    out_tree_depth);
+  split_bvh_sah(nodes, right_idx, vertices, new_depth, max_depth, out_num_nodes,
+    out_tree_depth);
+
+#undef SAH_BINS
+#undef SAH_LEAF_COST
 }
 
 void split_bvh(bvh_node_t *nodes, int node_idx, vertex_t *vertices, int depth,
@@ -924,11 +1118,7 @@ bvh_result_t build_bvh(vertex_t *vertices, int num_vertices, int max_depth) {
   assert(vertices != NULL);
   assert(num_vertices > 0);
 
-  printf("num_vertices: %i\n", num_vertices);
-
-  size_t size = sizeof(bvh_node_t) * num_vertices;
-
-  printf("size: %zu\n", size);
+  size_t size       = sizeof(bvh_node_t) * num_vertices;
   bvh_node_t *nodes = malloc(size);
 
   bvh_node_t *root   = &nodes[0];
@@ -944,9 +1134,15 @@ bvh_result_t build_bvh(vertex_t *vertices, int num_vertices, int max_depth) {
   int root_idx  = 0;
   int depth     = 0;
 
+  int tree_depth = 0;
+
   if (max_depth > 1) {
-    split_bvh(nodes, root_idx, vertices, depth, max_depth, &num_nodes);
+    split_bvh_sah(
+      nodes, root_idx, vertices, depth, max_depth, &num_nodes, &tree_depth);
+    // split_bvh(nodes, root_idx, vertices, depth, max_depth, &num_nodes);
   }
+
+  printf("tree_depth: %i\n", tree_depth);
 
   result.nodes     = nodes;
   result.num_nodes = num_nodes;
@@ -1042,16 +1238,11 @@ vec3_t float3_to_vec3(const float xyz[3]) {
   return (vec3_t){.x = xyz[0], .y = xyz[1], .z = xyz[2]};
 }
 
-typedef struct {
-  int hit_node_idx;
-  int hit_vertex_idx;
-} hit_info_t;
-
 // Returns the distance to the nearest intersection so far
 // P(t) = origin + t * direction
 // where t = distance traveled
 float traverse_bvh(const ray_t *ray, vertex_t *vertices, bvh_node_t *nodes,
-  int node_idx, float closest_t, hit_info_t *out_hit_info) {
+  int node_idx, float closest_t, float bvh_depth, hit_info_t *out_hit_info) {
   bvh_node_t *node = &nodes[node_idx];
 
   vec3_t aabb_min = {
@@ -1066,60 +1257,9 @@ float traverse_bvh(const ray_t *ray, vertex_t *vertices, bvh_node_t *nodes,
 
   if (!node->leaf) {
     // Traverse BVH
-    closest_t =
-      traverse_bvh(ray, vertices, nodes, node->left, closest_t, out_hit_info);
-    closest_t =
-      traverse_bvh(ray, vertices, nodes, node->right, closest_t, out_hit_info);
-  } else {
-    // Test triangles
-    for (int i = node->vertex_idx;
-      i < node->vertex_idx + node->num_vertices / 3; i++) {
-      vec3_t v0 = float3_to_vec3(vertices[i + 0].pos);
-      vec3_t v1 = float3_to_vec3(vertices[i + 1].pos);
-      vec3_t v2 = float3_to_vec3(vertices[i + 2].pos);
-
-      float t = intersect_triangle(ray, v0, v1, v2);
-      if (t > 0.0f && t < closest_t) {
-        closest_t                    = t;
-        out_hit_info->hit_vertex_idx = i;
-        out_hit_info->hit_node_idx   = node_idx;
-      }
-    }
-  }
-
-  return closest_t;
-}
-
-float traverse_bvh_visual(const ray_t *ray, vertex_t *vertices,
-  bvh_node_t *nodes, int node_idx, float closest_t, float bvh_depth,
-  hit_info_t *out_hit_info) {
-  bvh_node_t *node = &nodes[node_idx];
-
-  vec3_t aabb_min = {
-    .x = node->aabb.min_x, .y = node->aabb.min_y, .z = node->aabb.min_z};
-  vec3_t aabb_max = {
-    .x = node->aabb.max_x, .y = node->aabb.max_y, .z = node->aabb.max_z};
-
-  if (!intersect_aabb(ray, aabb_min, aabb_max)) {
-    // No hit
-    return closest_t;
-  }
-
-  if (node->depth >= 4) {
-    bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
-      .depth     = node->depth,
-      .max_depth = bvh_depth,
-      .num_tris  = node->num_vertices / 3,
-    };
-    gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
-    gfx_draw(node_idx * 36, 36, 0);
-  }
-
-  if (!node->leaf) {
-    // Traverse BVH
-    closest_t = traverse_bvh_visual(
+    closest_t = traverse_bvh(
       ray, vertices, nodes, node->left, closest_t, bvh_depth, out_hit_info);
-    closest_t = traverse_bvh_visual(
+    closest_t = traverse_bvh(
       ray, vertices, nodes, node->right, closest_t, bvh_depth, out_hit_info);
 
   } else {
@@ -1142,8 +1282,13 @@ float traverse_bvh_visual(const ray_t *ray, vertex_t *vertices,
   return closest_t;
 }
 
-int main(void) {
+// ██████  ██████   ██████   ██████  ██████   █████  ███    ███ 
+// ██   ██ ██   ██ ██    ██ ██       ██   ██ ██   ██ ████  ████ 
+// ██████  ██████  ██    ██ ██   ███ ██████  ███████ ██ ████ ██ 
+// ██      ██   ██ ██    ██ ██    ██ ██   ██ ██   ██ ██  ██  ██ 
+// ██      ██   ██  ██████   ██████  ██   ██ ██   ██ ██      ██ 
 
+int main(void) {
   glfwSetErrorCallback(error_callback);
 
   if (!glfwInit())
@@ -1160,454 +1305,1230 @@ int main(void) {
 
   gfx_init(&(gfx_config){.env = {.opengl = {0}}});
 
-  model_t *model =
-    assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
+  // model_t *model = assimp_import_model("assets/teapot/teapot.fbx");
+
+  model_t *model = assimp_import_model("assets/cornell_box/cornell_box.fbx");
+
+  // model_t *model =
+  //   assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
   // model_t *model = assimp_import_model("assets/sponza/sponza.gltf");
-  // model_t *model        = assimp_import_model("assets/teapot/teapot.fbx");
-  gfx_model_t gfx_model = make_gfx_model(model);
+
+  // gfx_model_t gfx_model = make_gfx_model(model);
 
   // BVH
-  int max_depth      = 100;
+  int max_depth      = INT_MAX;
   int num_tris       = model->num_indices / 3;
   vertex_t *tri_soup = malloc(sizeof(vertex_t) * num_tris * 3);
   for (int i = 0; i < (int)model->num_indices; i++) {
     tri_soup[i] = model->vertices[model->indices[i]];
   }
-
   bvh_result_t bvh_result = build_bvh(tri_soup, num_tris * 3, max_depth);
-  printf("bvh_result.num_nodes: %i\n", bvh_result.num_nodes);
 
-  vertex_t *bvh_aabb_verts =
-    malloc(sizeof(vertex_t) * bvh_result.num_nodes * 36);
+  // Upload to GPU
 
-  int bvh_depth = 0;
-  for (int i = 0; i < bvh_result.num_nodes; i++) {
-    const bvh_node_t *node     = &bvh_result.nodes[i];
-    aabb_mesh_t node_aabb_mesh = get_aabb_mesh(node->aabb);
-    if (node->depth > bvh_depth) {
-      bvh_depth = node->depth;
+  size_t gpu_triangles_size     = sizeof(gpu_triangle_t) * num_tris;
+  gpu_triangle_t *gpu_triangles = malloc(gpu_triangles_size);
+
+  for (int i = 0; i < num_tris; i++) {
+    for (int j = 0; j < 3; j++) {
+      gpu_vertex_t *gpu_v = &gpu_triangles[i].vertices[j];
+      vertex_t *cpu_v     = &tri_soup[i * 3 + j];
+
+      gpu_v->pos.x = cpu_v->pos[0];
+      gpu_v->pos.y = cpu_v->pos[1];
+      gpu_v->pos.z = cpu_v->pos[2];
+      gpu_v->pos.w = 0;
+
+      gpu_v->normal.x = cpu_v->normal.x;
+      gpu_v->normal.y = cpu_v->normal.y;
+      gpu_v->normal.z = cpu_v->normal.z;
+      gpu_v->normal.w = 0;
     }
-    for (int v = 0; v < 36; v++) {
-      bvh_aabb_verts[i * 36 + v] = node_aabb_mesh.vertices[v];
+  }
+  gfx_buffer gpu_triangles_ssbo = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = gpu_triangles,
+    .size  = gpu_triangles_size,
+    .type  = GFX_TYPE_STORAGE,
+    .usage = GFX_USAGE_STATIC,
+  });
+
+  size_t gpu_bvh_nodes_size     = sizeof(gpu_bvh_node_t) * bvh_result.num_nodes;
+  gpu_bvh_node_t *gpu_bvh_nodes = malloc(gpu_bvh_nodes_size);
+  for (int i = 0; i < bvh_result.num_nodes; i++) {
+    gpu_bvh_node_t *gpu_node = &gpu_bvh_nodes[i];
+    bvh_node_t *cpu_node     = &bvh_result.nodes[i];
+
+    // min xyz, child nodes (left = bits 0-15, right = bits = 16-31)
+    // vec4_t packed_0;
+    // max xyz, leaf data (tri_idx =  bits 0-27, num_tris = 32-31)
+    // vec4_t packed_1;
+
+    uint32_t children =
+      ((uint32_t)cpu_node->left & 0xFFFF) | ((uint32_t)cpu_node->right << 16);
+    uint32_t leaf_data =
+      ((uint32_t)(cpu_node->vertex_idx / 3) & 0x0FFFFFFF) |
+      ((uint32_t)(cpu_node->leaf ? (cpu_node->num_vertices / 3) : 0) << 28);
+
+    float packed_0_w, packed_1_w;
+    memcpy(&packed_0_w, &children, sizeof(float));
+    memcpy(&packed_1_w, &leaf_data, sizeof(float));
+
+    gpu_node->packed_0 = (vec4_t){
+      .x = cpu_node->aabb.min_x,
+      .y = cpu_node->aabb.min_y,
+      .z = cpu_node->aabb.min_z,
+      .w = packed_0_w,
+    };
+    gpu_node->packed_1 = (vec4_t){
+      .x = cpu_node->aabb.max_x,
+      .y = cpu_node->aabb.max_y,
+      .z = cpu_node->aabb.max_z,
+      .w = packed_1_w,
+    };
+
+    // gpu_node->aabb = (gpu_aabb_t){
+    //   .min =
+    //     (vec4_t){
+    //       .x = cpu_node->aabb.min_x,
+    //       .y = cpu_node->aabb.min_y,
+    //       .z = cpu_node->aabb.min_z,
+    //       .w = 0.0,
+    //     },
+    //   .max =
+    //     (vec4_t){
+    //       .x = cpu_node->aabb.max_x,
+    //       .y = cpu_node->aabb.max_y,
+    //       .z = cpu_node->aabb.max_z,
+    //       .w = 0.0,
+    //     },
+    // };
+    //
+    // gpu_node->left          = cpu_node->left;
+    // gpu_node->right         = cpu_node->right;
+    // gpu_node->triange_idx   = cpu_node->vertex_idx / 3;
+    // gpu_node->num_triangles = cpu_node->leaf ? (cpu_node->num_vertices / 3) :
+    // 0;
+  }
+  gfx_buffer gpu_bvh_nodes_ssbo = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = gpu_bvh_nodes,
+    .size  = gpu_bvh_nodes_size,
+    .type  = GFX_TYPE_STORAGE,
+    .usage = GFX_USAGE_STATIC,
+  });
+
+  gfx_image accumulation_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA32F,
+  });
+
+  gfx_view accumulation_image_readwrite_view = gfx_make_view(&(gfx_view_desc){
+    .image     = accumulation_image,
+    .view_type = GFX_VIEWTYPE_STORAGEIMAGE,
+    .rw_usage  = GFX_READ_WRITE,
+  });
+
+  gfx_image gbuffer_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA32F, // xyz = normal, w = depth
+  });
+
+  gfx_view gbuffer_image_write_view = gfx_make_view(&(gfx_view_desc){
+    .image     = gbuffer_image,
+    .view_type = GFX_VIEWTYPE_STORAGEIMAGE,
+    .rw_usage  = GFX_WRITE_ONLY,
+  });
+
+  gfx_view gbuffer_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = gbuffer_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_sampler gbuffer_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_NEAREST,
+    .mag_filter    = GFX_FILTER_NEAREST,
+    .mipmap_filter = GFX_FILTER_NEAREST,
+    .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
+    .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
+  });
+
+  gfx_image denoised_image_a = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA32F,
+  });
+
+  gfx_view denoised_texture_view_a = gfx_make_view(&(gfx_view_desc){
+    .image     = denoised_image_a,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_view denoised_color_attachment_a = gfx_make_view(&(gfx_view_desc){
+    .image     = denoised_image_a,
+    .view_type = GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  });
+
+  gfx_image denoised_image_b = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA32F,
+  });
+
+  gfx_view denoised_texture_view_b = gfx_make_view(&(gfx_view_desc){
+    .image     = denoised_image_b,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_view denoised_color_attachment_b = gfx_make_view(&(gfx_view_desc){
+    .image     = denoised_image_b,
+    .view_type = GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  });
+
+  gfx_image color_image = gfx_make_image(&(gfx_image_desc){
+    .width        = window_w,
+    .height       = window_h,
+    .image_type   = GFX_IMAGETYPE_2D,
+    .pixel_format = GFX_PIXELFORMAT_RGBA32F,
+  });
+
+  gfx_view color_image_write_view = gfx_make_view(&(gfx_view_desc){
+    .image     = color_image,
+    .view_type = GFX_VIEWTYPE_STORAGEIMAGE,
+    .rw_usage  = GFX_WRITE_ONLY,
+  });
+
+  gfx_view color_texture_view = gfx_make_view(&(gfx_view_desc){
+    .image     = color_image,
+    .view_type = GFX_VIEWTYPE_TEXTURE,
+  });
+
+  gfx_sampler color_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
+    .min_filter    = GFX_FILTER_LINEAR,
+    .mag_filter    = GFX_FILTER_LINEAR,
+    .mipmap_filter = GFX_FILTER_LINEAR,
+    .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
+    .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
+  });
+
+  gfx_shader compute_shader = gfx_make_shader(&(gfx_shader_desc){
+    .compute = R"(
+  #version 460 core
+
+  layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+  #define T_MIN        1e-4  // Min ray travel distance
+  #define T_MAX        1e+30 // Max ray travel distance
+  #define PI           3.14159265358979323846
+  #define TWO_PI       6.28318530717958647692
+  #define INV_PI       0.31830988618379067154
+  #define STACK_SIZE   128 
+  // #define STACK_SIZE   64
+  // #define STACK_SIZE   512
+
+  struct aabb_t {
+    vec4 min;
+    vec4 max;
+  };
+
+  struct bvh_node_t {
+    // Assumes 65k nodes max
+    vec4 packed_0; // min xyz, child nodes (left = bits 0-15, right = bits = 16-31)
+    vec4 packed_1; // max xyz, leaf data (tri_idx =  bits 0-27, num_tris = 32-31)
+    // aabb_t aabb;
+    // int left;
+    // int right;
+    // int triangle_idx;
+    // int num_triangles; // <= 0 == leaf node
+  };
+
+  struct ray_t {
+    vec4 origin;
+    vec4 direction;
+  };
+
+  struct vertex_t {
+    vec4 pos;
+    vec4 normal;
+  };
+
+  struct triangle_t {
+    vertex_t vertices[3];
+  };
+
+  struct hit_t {
+    float t;
+    float u;
+    float v;
+    int triangle_idx;
+    bool hit;
+  };
+
+  struct camera_t {
+    vec4 position;
+    vec4 forward;
+    vec4 right;
+    vec4 up;
+    float fov;
+    float aspect;
+    float near;
+    float _pad;
+  };
+
+  struct path_result_t {
+    vec3 radiance;
+    vec3 normal;   // first hit geometric normal
+    float depth;   // first hit t value, -1 if missed
+  };
+
+  layout(rgba32f, binding = 0) uniform image2D accumulation_tex;
+  layout(rgba32f, binding = 1) uniform writeonly image2D gbuffer_tex; // normal + depth
+  layout(rgba32f, binding = 2) uniform writeonly image2D out_tex;
+
+  layout(std430, binding = 0) readonly buffer triangle_render_buffer {
+    triangle_t triangles[];
+  };
+
+  layout(std430, binding = 1) readonly buffer bvh_node_buffer {
+    bvh_node_t bvh_nodes[];
+  };
+
+  layout(std140, binding = 0) uniform camera_uniforms {
+    camera_t camera;
+  };
+
+  layout(std140, binding = 1) uniform frame_uniforms {
+    uint frame_index;
+    uint samples_per_frame;
+    uint max_bounces;
+    uint render_mode;
+    uint _pad;
+  };
+
+  // ██████  ███    ██  ██████  
+  // ██   ██ ████   ██ ██       
+  // ██████  ██ ██  ██ ██   ███ 
+  // ██   ██ ██  ██ ██ ██    ██ 
+  // ██   ██ ██   ████  ██████  
+                           
+  // RNG state is set per pixel and frame
+  uint rng_state;
+
+  uint pcg_hash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word  = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+  }
+
+  void rng_init(uvec2 pixel, uint frame) {
+    rng_state = pcg_hash(pixel.x ^ pcg_hash(pixel.y ^ pcg_hash(frame)));
+  }
+
+  float rand_float() {
+    rng_state = rng_state * 747796405u + 2891336453u;
+    uint word  = ((rng_state >> ((rng_state >> 28u) + 4u)) ^ rng_state) * 277803737u;
+    word       = (word >> 22u) ^ word;
+    return float(word) / float(0xFFFFFFFFu);
+  }
+
+  vec2 rand2() { return vec2(rand_float(), rand_float()); }
+  vec3 rand3() { return vec3(rand_float(), rand_float(), rand_float()); }
+
+  // ██████  ██    ██ ██   ██ 
+  // ██   ██ ██    ██ ██   ██ 
+  // ██████  ██    ██ ███████ 
+  // ██   ██  ██  ██  ██   ██ 
+  // ██████    ████   ██   ██ 
+                         
+  // Möller–Trumbore intersection
+  bool ray_triangle_intersect(ray_t ray, triangle_t tri, out float t, out float u, out float v) {
+    vec3 o  = ray.origin.xyz;
+    vec3 d  = ray.direction.xyz;
+    vec3 v0 = tri.vertices[0].pos.xyz;
+    vec3 v1 = tri.vertices[1].pos.xyz;
+    vec3 v2 = tri.vertices[2].pos.xyz;
+
+    vec3 e1 = v1 - v0;
+    vec3 e2 = v2 - v0;
+    vec3 h  = cross(d, e2);
+    float a = dot(e1, h);
+
+    if (abs(a) < 1e-8) return false; // parallel
+
+    float f  = 1.0 / a;
+    vec3  s  = o - v0;
+    u        = f * dot(s, h);
+    if (u < 0.0 || u > 1.0) return false;
+
+    vec3 q = cross(s, e1);
+    v      = f * dot(d, q);
+    if (v < 0.0 || u + v > 1.0) return false;
+
+    t = f * dot(e2, q);
+    return t > T_MIN;
+  }
+
+
+  // // Slab method AABB intersection, returns tmin
+  // bool ray_aabb_intersect(ray_t ray, aabb_t aabb, float t_max, out float tmin) {
+  //   vec3 inv_d = 1.0 / ray.direction.xyz;
+  //   vec3 t0s   = (aabb.min.xyz - ray.origin.xyz) * inv_d;
+  //   vec3 t1s   = (aabb.max.xyz - ray.origin.xyz) * inv_d;
+  //   vec3 tsmall = min(t0s, t1s);
+  //   vec3 tbig   = max(t0s, t1s);
+  //   tmin        = max(max(tsmall.x, tsmall.y), tsmall.z);
+  //   float tmax2 = min(min(tbig.x,   tbig.y),   tbig.z);
+  //   return tmax2 >= max(tmin, T_MIN) && tmin < t_max;
+  // }
+
+  // Slab method AABB intersection, returns tmin
+  bool ray_aabb_intersect(vec3 origin, vec3 inv_d, vec3 aabb_min, vec3 aabb_max, float t_max, out float tmin) {
+    // vec3 inv_d = 1.0 / ray.direction.xyz;
+    vec3 t0s   = (aabb_min - origin) * inv_d;
+    vec3 t1s   = (aabb_max - origin) * inv_d;
+    vec3 tsmall = min(t0s, t1s);
+    vec3 tbig   = max(t0s, t1s);
+    tmin        = max(max(tsmall.x, tsmall.y), tsmall.z);
+    float tmax2 = min(min(tbig.x,   tbig.y),   tbig.z);
+    return tmax2 >= max(tmin, T_MIN) && tmin < t_max;
+  }
+
+  // Interpolate normal at hit point
+  vec3 triangle_normal(triangle_t tri, float u, float v) {
+    vec3 n0 = tri.vertices[0].normal.xyz;
+    vec3 n1 = tri.vertices[1].normal.xyz;
+    vec3 n2 = tri.vertices[2].normal.xyz;
+    return normalize((1.0 - u - v) * n0 + u * n1 + v * n2);
+  }
+
+  vec3 triangle_position(triangle_t tri, float u, float v) {
+    vec3 p0 = tri.vertices[0].pos.xyz;
+    vec3 p1 = tri.vertices[1].pos.xyz;
+    vec3 p2 = tri.vertices[2].pos.xyz;
+    return (1.0 - u - v) * p0 + u * p1 + v * p2;
+  }                        
+                         
+  hit_t bvh_traverse(ray_t ray) {
+    hit_t closest;
+    closest.hit          = false;
+    closest.t            = T_MAX;
+    closest.triangle_idx = -1;
+
+    vec3 origin  = ray.origin.xyz;  
+    vec3 inv_dir = 1.0 / ray.direction.xyz;  
+
+    int stack[STACK_SIZE];
+    int stack_ptr = 0;
+    stack[stack_ptr++] = 0; // push root
+
+    while (stack_ptr > 0) {
+      int node_idx = stack[--stack_ptr]; // pop
+      bvh_node_t node = bvh_nodes[node_idx];
+
+      vec4 packed_0 = node.packed_0;
+      vec4 packed_1 = node.packed_1;
+
+      // unpack min/max
+      vec3 aabb_min = packed_0.xyz;
+      vec3 aabb_max = packed_1.xyz;
+
+      // unpack children
+      uint children = floatBitsToUint(packed_0.w);
+      int left_idx  = int(children & 0xFFFFu);
+      int right_idx = int(children >> 16);
+
+      // unpack leaf data
+      uint leaf_data = floatBitsToUint(packed_1.w);
+      int node_tri_idx  = int(leaf_data & 0x0FFFFFFFu);
+      int num_tris = int(leaf_data >> 28);
+
+      // is it a leaf?
+      bool is_leaf = num_tris > 0;
+
+      // AABB test — early-out if farther than current best hit
+      float tmin;
+      if (!ray_aabb_intersect(origin, inv_dir, aabb_min, aabb_max, closest.t, tmin))
+        continue;
+
+      if (is_leaf) {
+        // Leaf node
+        for (int i = 0; i < num_tris; ++i) {
+          int tri_idx = node_tri_idx + i;
+          float t, u, v;
+
+          // if (ray_triangle_intersect(ray, triangles[tri_idx], t, u, v)) {
+          //   if (t < closest.t) {
+          //     closest.t            = t;
+          //     closest.u            = u;
+          //     closest.v            = v;
+          //     closest.triangle_idx = tri_idx;
+          //     closest.hit          = true;
+          //   }
+          // }
+
+          if (ray_triangle_intersect(ray, triangles[tri_idx], t, u, v)) {
+            if (t < closest.t) {
+              closest.t            = t;
+              closest.u            = u;
+              closest.v            = v;
+              closest.triangle_idx = tri_idx;
+              closest.hit          = true;
+            }
+          }
+
+        }
+    } else {
+        // Interior node — push children
+        // Push the farther child first so the nearer child is
+        // processed first (better early-out performance).
+        float tmin_l, tmin_r;
+
+        // bool hit_l = (node.left  >= 0) 
+        //   && ray_aabb_intersect(ray, bvh_nodes[node.left].aabb,  closest.t, tmin_l);
+        // bool hit_r = (node.right >= 0) 
+        //   && ray_aabb_intersect(ray, bvh_nodes[node.right].aabb, closest.t, tmin_r);
+
+        bool hit_l = false;
+        if(left_idx >= 0){
+          bvh_node_t left_node = bvh_nodes[left_idx];
+          vec4 l_packed_0 = left_node.packed_0;
+          vec4 l_packed_1 = left_node.packed_1;
+          vec3 l_aabb_min = l_packed_0.xyz;
+          vec3 l_aabb_max = l_packed_1.xyz;
+          hit_l = ray_aabb_intersect(origin, inv_dir, l_aabb_min, l_aabb_max, closest.t, tmin_l);
+        }
+
+        bool hit_r = false;
+        if(right_idx >= 0){
+          bvh_node_t right_node = bvh_nodes[right_idx];
+          vec4 r_packed_0 = right_node.packed_0;
+          vec4 r_packed_1 = right_node.packed_1;
+          vec3 r_aabb_min = r_packed_0.xyz;
+          vec3 r_aabb_max = r_packed_1.xyz;
+          hit_r = ray_aabb_intersect(origin, inv_dir, r_aabb_min, r_aabb_max, closest.t, tmin_r);
+        }
+
+
+        if (hit_l && hit_r) {
+          // push farther first
+          if (tmin_l < tmin_r) {
+            if (stack_ptr < STACK_SIZE - 2) stack[stack_ptr++] = right_idx;
+            if (stack_ptr < STACK_SIZE - 1) stack[stack_ptr++] = left_idx;
+          } else {
+            if (stack_ptr < STACK_SIZE - 2) stack[stack_ptr++] = left_idx;
+            if (stack_ptr < STACK_SIZE - 1) stack[stack_ptr++] = right_idx;
+          }
+        } else if (hit_l) {
+          if (stack_ptr < STACK_SIZE - 1) stack[stack_ptr++] = left_idx;
+        } else if (hit_r) {
+          if (stack_ptr < STACK_SIZE - 1) stack[stack_ptr++] = right_idx;
+        }
+      }
+    }
+
+    return closest;
+  }                        
+
+  int bvh_traverse_count(ray_t ray) {
+    int visits = 0;
+    int stack[STACK_SIZE];
+    int stack_ptr = 0;
+    stack[stack_ptr++] = 0;
+
+    vec3 origin  = ray.origin.xyz;  
+    vec3 inv_dir = 1.0 / ray.direction.xyz;  
+
+    while (stack_ptr > 0) {
+      int node_idx = stack[--stack_ptr];
+      bvh_node_t node = bvh_nodes[node_idx];
+
+      vec4 packed_0 = node.packed_0;
+      vec4 packed_1 = node.packed_1;
+
+      // unpack min/max
+      vec3 aabb_min = packed_0.xyz;
+      vec3 aabb_max = packed_1.xyz;
+
+      // unpack children
+      uint children = floatBitsToUint(packed_0.w);
+      int left_idx  = int(children & 0xFFFFu);
+      int right_idx = int(children >> 16);
+
+      // unpack leaf data
+      uint leaf_data = floatBitsToUint(packed_1.w);
+      int node_tri_idx  = int(leaf_data & 0x0FFFFFFFu);
+      int num_tris = int(leaf_data >> 28);
+
+      // is it a leaf?
+      bool is_leaf = num_tris > 0;
+
+      float tmin;
+      if (!ray_aabb_intersect(origin, inv_dir, aabb_min, aabb_max, T_MAX, tmin))
+          continue;
+
+      visits++; // only count nodes the ray actually enters
+
+      if (num_tris > 0) {
+        // leaf
+      } else {
+        if (left_idx >= 0) stack[stack_ptr++] = left_idx;
+        if (right_idx >= 0) stack[stack_ptr++] = right_idx;
+      }
+    }
+    return visits;
+  }
+                       
+                         
+  // ███████  █████  ███    ███ ██████  ██      ██ ███    ██  ██████  
+  // ██      ██   ██ ████  ████ ██   ██ ██      ██ ████   ██ ██       
+  // ███████ ███████ ██ ████ ██ ██████  ██      ██ ██ ██  ██ ██   ███ 
+  //      ██ ██   ██ ██  ██  ██ ██      ██      ██ ██  ██ ██ ██    ██ 
+  // ███████ ██   ██ ██      ██ ██      ███████ ██ ██   ████  ██████  
+
+  // Cosine-weighted hemisphere sample (around +Z)
+  vec3 cosine_hemisphere(vec2 xi) {
+    float phi      = TWO_PI * xi.x;
+    float cos_theta = sqrt(1.0 - xi.y);
+    float sin_theta = sqrt(xi.y);
+    return vec3(cos(phi) * sin_theta, sin(phi) * sin_theta, cos_theta);
+  }
+
+  // Build orthonormal basis from a normal
+  void build_onb(vec3 n, out vec3 tangent, out vec3 bitangent) {
+    vec3 up    = abs(n.y) < 0.999 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    tangent    = normalize(cross(up, n));
+    bitangent  = cross(n, tangent);
+  }
+
+  // Transform local sample to world space
+  vec3 to_world(vec3 local_dir, vec3 n, vec3 t, vec3 b) {
+    return normalize(local_dir.x * t + local_dir.y * b + local_dir.z * n);
+  }
+
+  // GGX / Trowbridge-Reitz NDF
+  float ggx_ndf(float n_dot_h, float roughness) {
+    float a  = roughness * roughness;
+    float a2 = a * a;
+    float d  = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d);
+  }
+
+  // Smith GGX geometry term (one side)
+  float smith_g1(float n_dot_v, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return n_dot_v / (n_dot_v * (1.0 - k) + k);
+  }
+
+  // Fresnel-Schlick
+  vec3 fresnel_schlick(float cos_theta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+  }
+
+  // Sample GGX microfacet normal (importance sampled)
+  vec3 sample_ggx_half_vector(vec2 xi, float roughness) {
+    float a       = roughness * roughness;
+    float phi     = TWO_PI * xi.x;
+    float cos_theta = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
+    float sin_theta = sqrt(max(0.0, 1.0 - cos_theta * cos_theta));
+    return vec3(cos(phi) * sin_theta, sin(phi) * sin_theta, cos_theta);
+  }
+
+  float tent(float x) {
+    x = x * 2.0;
+    return x < 1.0 ? sqrt(x) - 1.0 : 1.0 - sqrt(2.0 - x);
+  }
+
+  // ██████   █████  ██    ██     ████████ ██████   █████   ██████ ██ ███    ██  ██████  
+  // ██   ██ ██   ██  ██  ██         ██    ██   ██ ██   ██ ██      ██ ████   ██ ██       
+  // ██████  ███████   ████          ██    ██████  ███████ ██      ██ ██ ██  ██ ██   ███ 
+  // ██   ██ ██   ██    ██           ██    ██   ██ ██   ██ ██      ██ ██  ██ ██ ██    ██ 
+  // ██   ██ ██   ██    ██           ██    ██   ██ ██   ██  ██████ ██ ██   ████  ██████  
+
+  ray_t get_camera_ray(ivec2 pixel, ivec2 image_size) {
+    // vec2 jitter = vec2(0.0); 
+    // vec2 jitter = rand2() - 0.5; // box filter
+    vec2 jitter = vec2(tent(rand_float()), tent(rand_float()));
+
+    // Normalized screen pixel coordinate
+    vec2 uv = (vec2(pixel) + jitter) / vec2(image_size);   
+    uv = uv * 2.0 - 1.0; // Remapped -1 to 1
+    uv.x *= camera.aspect; // Correct aspect for square pixels
+
+    // Virtual plane that fits in front of the camera
+    // The half height is tan(fov/2)
+    // Larger fov = rays spread out more
+    float scale = tan(radians(camera.fov) * 0.5);
+    uv *= scale;
+
+    // Offset the camera forward vector by our screen pixel uv coordinate
+    vec3 direction = normalize(
+      camera.forward.xyz + uv.x * camera.right.xyz + uv.y * camera.up.xyz
+    );
+
+    ray_t ray;
+    ray.origin = camera.position;
+    ray.direction = vec4(direction, 0.0);
+
+    return ray;
+  }
+
+  ray_t get_camera_ray(ivec2 pixel, ivec2 image_size, uint sample_idx, uint total_samples) {
+    // vec2 jitter = vec2(0.0); 
+    // vec2 jitter = rand2() - 0.5; // box filter
+    // vec2 jitter = vec2(tent(rand_float()), tent(rand_float()));
+    vec2 jitter = vec2(0);
+
+    // Stratified: divide pixel into grid cells
+    uint N = uint(sqrt(float(total_samples))); // e.g. 4 samples -> 2x2 grid
+    uint sx = sample_idx % N;
+    uint sy = sample_idx / N;
+    jitter = (vec2(sx, sy) + rand2()) / float(N) - 0.5;
+
+    // Normalized screen pixel coordinate
+    vec2 uv = (vec2(pixel) + jitter) / vec2(image_size);   
+    uv = uv * 2.0 - 1.0; // Remapped -1 to 1
+    uv.x *= camera.aspect; // Correct aspect for square pixels
+
+    // Virtual plane that fits in front of the camera
+    // The half height is tan(fov/2)
+    // Larger fov = rays spread out more
+    float scale = tan(radians(camera.fov) * 0.5);
+    uv *= scale;
+
+    // Offset the camera forward vector by our screen pixel uv coordinate
+    vec3 direction = normalize(
+      camera.forward.xyz + uv.x * camera.right.xyz + uv.y * camera.up.xyz
+    );
+
+    ray_t ray;
+    ray.origin = camera.position;
+    ray.direction = vec4(direction, 0.0);
+
+    return ray;
+  }
+
+  path_result_t path_trace(ray_t ray){
+    path_result_t result;
+    result.radiance = vec3(0.0);
+    result.normal   = vec3(0.0);
+    result.depth    = -1.0;
+
+    // The final color/light that reaches the camera
+    vec3 radiance = vec3(0.0);
+
+    // How mutch the path contributes to the color
+    // As energy gets absorbed by surfaces, the throughput decreases
+    vec3 throughput = vec3(1.0); 
+
+    for(uint i = 0; i < max_bounces; ++i){
+      // Traverse ray by checking BVH intersections
+      hit_t hit = bvh_traverse(ray);
+
+      if (!hit.hit) {
+        // Sun disc
+        vec3  sun_dir       = normalize(vec3(0.5, 1.0, 0.3));
+        float sun_dot       = max(dot(ray.direction.xyz, sun_dir), 0.0);
+        float sun           = pow(sun_dot, 128.0); // sharp disc
+        vec3  sun_color     = vec3(10.0, 9.0, 7.0) * sun;
+
+        // The ray has hit the skybox
+        // The skybox is a simple gradient for now
+        float t_sky  = clamp(normalize(ray.direction.xyz).y * 0.5 + 0.5, 0.0, 1.0);
+        // vec3 sky    = mix(vec3(1.0, 1.0, 1.0), vec3(0.4, 0.6, 1.0), t_sky);
+        // radiance   += throughput * sky * 1.5;
+
+        float y       = normalize(ray.direction.xyz).y;
+        vec3 ground  = vec3(0.05, 0.15, 0.3); 
+        vec3 horizon = vec3(0.1, 0.4, 0.7);
+        vec3 zenith  = vec3(0.7,  0.9,  1.0);
+
+        float t_upper = smoothstep(0.0, 1.0, clamp(y, 0.0, 1.0));
+        float t_lower = smoothstep(0.0, 1.0, clamp(-y, 0.0, 1.0));
+
+        vec3 sky = y > 0.0
+            ? mix(horizon, zenith, t_upper)
+            : mix(horizon, ground, t_lower);
+
+        // radiance += throughput * sky;
+        radiance += throughput * (sky + sun_color);
+
+        break; // Stop checking for extra bounces
+
+      } else {
+        triangle_t tri = triangles[hit.triangle_idx];
+
+        // Capture gbuffer data on first hit only
+        if (i == 0) {
+          triangle_t tri = triangles[hit.triangle_idx];
+          vec3 geom_n = normalize(cross(
+              tri.vertices[1].pos.xyz - tri.vertices[0].pos.xyz,
+              tri.vertices[2].pos.xyz - tri.vertices[0].pos.xyz
+          ));
+          vec3 wo = -normalize(ray.direction.xyz);
+          if (dot(geom_n, wo) < 0.0) geom_n = -geom_n;
+
+          result.normal = geom_n;
+          result.depth  = hit.t;
+        }
+
+        // int mat_idx    = triangle_materials[hit.triangle_idx];
+        // material_t mat = materials[mat_idx];
+
+        vec3 hit_pos = triangle_position(tri, hit.u, hit.v);
+        // vec3 n       = triangle_normal(tri, hit.u, hit.v);
+        vec3 wo      = -normalize(ray.direction.xyz);
+        // if (dot(n, wo) < 0.0) n = -n;
+
+        vec3 geom_n = normalize(cross(
+          tri.vertices[1].pos.xyz - tri.vertices[0].pos.xyz,
+          tri.vertices[2].pos.xyz - tri.vertices[0].pos.xyz
+        ));
+
+        // Ensure geometric normal faces the ray
+        if (dot(geom_n, wo) < 0.0) geom_n = -geom_n;
+
+        vec3 tangent, bitangent;
+        build_onb(geom_n, tangent, bitangent);
+
+        vec3 local_wi = cosine_hemisphere(rand2());
+        vec3 wi       = to_world(local_wi, geom_n, tangent, bitangent);
+
+        // vec3 albedo = mat.albedo.rgb;
+
+        float cos_theta = dot(geom_n, wi);
+        if (cos_theta < 1e-4) break;
+
+        vec3 albedo = vec3(0.5);
+        // throughput *= albedo * cos_theta; 
+        throughput *= albedo; 
+
+        if (i > 0) {
+          float p_survive = min(max(throughput.r, max(throughput.g, throughput.b)), 0.95);
+          if (rand_float() > p_survive) break;
+          throughput /= p_survive;
+        }
+
+        // Advance the ray
+
+        // ray.origin    = vec4(hit_pos + n * 1e-3, 0.0);
+        // ray.direction = vec4(wi, 0.0);
+
+        // Offset origin along GEOMETRIC normal
+        // ray.origin = vec4(hit_pos + geom_n * 1e-3, 1.0);
+        // But use SHADING normal for the BRDF/bounce direction
+        ray.direction = vec4(wi, 0.0);
+
+        float offset = max(hit.t * 1e-4, 1e-4);
+        ray.origin = vec4(hit_pos + geom_n * offset, 1.0);
+      }
+    }
+
+    result.radiance = radiance;
+    return result;
+  }
+
+  // ███    ███  █████  ██ ███    ██ 
+  // ████  ████ ██   ██ ██ ████   ██ 
+  // ██ ████ ██ ███████ ██ ██ ██  ██ 
+  // ██  ██  ██ ██   ██ ██ ██  ██ ██ 
+  // ██      ██ ██   ██ ██ ██   ████ 
+  
+  void main() {
+    uint gid_x = gl_GlobalInvocationID.x;
+    uint gid_y = gl_GlobalInvocationID.y;
+
+    ivec2 image_size = imageSize(out_tex);
+    if (gid_x >= uint(image_size.x) || gid_y >= uint(image_size.y)) return;
+
+    ivec2 pixel = ivec2(gid_x, gid_y);
+
+    rng_init(uvec2(pixel), frame_index);
+
+    vec3 hdr = vec3(0.0);
+
+    switch(render_mode){
+      case 0:
+        vec3 radiance = vec3(0.0);
+        // vec3 first_normal = vec3(0.0);
+        // float first_depth = -1.0;
+
+        for (uint i = 0; i < samples_per_frame; ++i){
+          ray_t ray = get_camera_ray(pixel, image_size, i, samples_per_frame);
+          path_result_t result = path_trace(ray);
+          radiance += result.radiance;
+
+          // if (i == 0) {
+          //   first_normal = result.normal;
+          //   first_depth  = result.depth;
+          // }
+        }
+        radiance /= float(samples_per_frame);
+
+        vec4 prev     = imageLoad(accumulation_tex, pixel);
+        float weight  = 1.0 / float(frame_index + 1);
+        vec4 accum    = vec4(mix(prev.rgb, radiance, weight), 1.0);
+        imageStore(accumulation_tex, pixel, accum);
+        hdr = accum.rgb;
+
+        // float store_depth = (first_depth > 0.0) ? first_depth : 1e10;
+        // imageStore(gbuffer_tex, pixel, vec4(first_normal, store_depth));
+
+        imageStore(out_tex, pixel, vec4(hdr, 1.0));
+
+        break;
+      case 1:
+        ray_t ray = get_camera_ray(pixel, image_size);
+        float heat = float(bvh_traverse_count(ray)) / 64.0; // normalize to expected max
+        hdr = mix(vec3(0,0,1), vec3(1,0,0), clamp(heat, 0.0, 1.0));
+
+        imageStore(out_tex, pixel, vec4(hdr, 1.0));
+        break;
+    }
+
+    // sphere at (0, 0, -5), radius 1
+    // ray_t ray = get_camera_ray(pixel, image_size);
+    // vec3  oc = ray.origin.xyz - vec3(0, 0, -5);
+    // vec3  d  = ray.direction.xyz;
+    // float a  = dot(d, d);
+    // float b  = 2.0 * dot(oc, d);
+    // float c  = dot(oc, oc) - 1.0;
+    // float disc = b*b - 4.0*a*c;
+    //
+    // vec4 col = vec4(0.1, 0.1, 0.1, 1.0); // background
+    // if (disc >= 0.0) {
+    //     float t = (-b - sqrt(disc)) / (2.0*a);
+    //     if (t > 0.0) {
+    //         vec3 hit_pos = ray.origin.xyz + t * d;
+    //         vec3 normal  = normalize(hit_pos - vec3(0, 0, -5));
+    //         col = vec4(normal * 0.5 + 0.5, 1.0); // normal as color
+    //     }
+    // }
+    // vec3 hdr = vec3(col.rgb);
+
+    // Normalized screen pixel coordinate
+    // vec2 jitter = vec2(0.0); 
+    // vec2 uv = (vec2(pixel) + jitter) / vec2(image_size);   
+    // uv = uv * 2.0 - 1.0; // Remapped -1 to 1
+    // uv.x *= camera.aspect; // Correct aspect for square pixels
+    // vec3 hdr = vec3(uv, 0);
+
+    // vec3 radiance = vec3(0.0);
+    // for (uint i = 0; i < samples_per_frame; ++i){
+    //   ray_t ray = get_camera_ray(pixel, image_size);
+    //   vec3 dir  = normalize(ray.direction.xyz);
+    //   // remap [-1,1] to [0,1] so negatives don't go black
+    //   radiance = dir * 0.5 + 0.5;
+    //   // radiance += path_trace(ray);
+    // }
+    // radiance /= float(samples_per_frame);
+    // vec3 hdr = radiance;
+  }
+  )",
+    .images =
+      {
+        [0] =
+          {
+            .stage     = GFX_STAGE_COMPUTE,
+            .glsl_name = "accumulation_tex",
+          },
+        [1] =
+          {
+            .stage     = GFX_STAGE_COMPUTE,
+            .glsl_name = "gbuffer_tex",
+          },
+        [2] =
+          {
+            .stage     = GFX_STAGE_COMPUTE,
+            .glsl_name = "out_tex",
+          },
+      },
+    .storage_buffers =
+      {
+        [0] = {.stage = GFX_STAGE_COMPUTE, .access = GFX_READ_ONLY},
+        [1] = {.stage = GFX_STAGE_COMPUTE, .access = GFX_READ_ONLY},
+      },
+    .uniform_blocks =
+      {
+        [0] = {.stage = GFX_STAGE_COMPUTE, .size = sizeof(gpu_camera_t)},
+        [1] = {.stage = GFX_STAGE_COMPUTE, .size = sizeof(gpu_frame_t)},
+      },
+  });
+
+  gfx_pipeline compute_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .is_compute = true,
+    .shader     = compute_shader,
+  });
+
+  gfx_shader denoise_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = R"(#version 460 core
+layout (location = 0) in vec3 v_pos;
+layout (location = 1) in vec2 v_texcoord0;
+out vec2 uv;
+void main()
+{
+   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);
+   uv          = v_texcoord0;
+})",
+
+    .frag = R"(#version 460 core
+uniform sampler2D color;
+uniform sampler2D gbuffer;
+in  vec2 uv;
+out vec4 frag_color;
+
+layout(std140, binding = 0) uniform denoiser_uniforms {
+  int step_width;
+};
+
+// float c_phi = 0.1;  // color weight
+// float n_phi = 0.01; // normal weight  
+// float p_phi = 0.5;  // position weight
+
+float c_phi = 0.3;   // tighter color — preserve more detail
+float n_phi = 0.1;    // looser normal — dragon has smooth curved surfaces
+float p_phi = 0.5;    // tighter depth — sharper silhouettes
+
+vec3 atrous_filter(sampler2D color_tex, sampler2D normal_tex, vec2 uv, vec2 texel) {
+  vec3  center_color  = texture(color_tex,  uv).rgb;
+  vec4  center_normal = texture(normal_tex, uv);     // w = depth
+  
+  // Reconstruct center world position from depth + ray direction
+  // (or store position directly in gbuffer)
+
+  vec3  sum    = vec3(0.0);
+  float weight = 0.0;
+
+  // 5x5 kernel with À-Trous offsets
+  int kernel[5] = int[](-2, -1, 0, 1, 2);
+  float h[5]    = float[](1.0/16.0, 4.0/16.0, 6.0/16.0, 4.0/16.0, 1.0/16.0);
+
+  for (int i = 0; i < 5; i++) {
+    for (int j = 0; j < 5; j++) {
+      vec2 offset    = vec2(kernel[i], kernel[j]) * float(step_width) * texel;
+      vec2 sample_uv = uv + offset;
+      
+      vec3 sample_color  = texture(color_tex,  sample_uv).rgb;
+      vec4 sample_normal = texture(normal_tex, sample_uv);
+      
+      // Color weight
+      vec3  c_diff  = center_color - sample_color;
+      // float c_dist2 = dot(c_diff, c_diff);
+      // float c_w     = exp(-c_dist2 / c_phi);
+      
+      // Use variance-aware weight:
+      float c_luma    = dot(center_color, vec3(0.2126, 0.7152, 0.0722));
+      float c_dist2   = dot(c_diff, c_diff);
+      // float c_w       = exp(-c_dist2 / (c_phi * max(c_luma * c_luma, 0.01)));      
+      float c_w = exp(-c_dist2 / (c_phi * max(c_luma, 0.1)));  // not squared, higher floor
+
+      // Normal weight (decoded from [0,1])
+      vec3  n_diff  = center_normal.xyz - sample_normal.xyz;
+      float n_dist2 = dot(n_diff, n_diff);
+      float n_w     = exp(-n_dist2 / n_phi);
+      
+      // Depth weight
+      // float d_diff  = center_normal.w - sample_normal.w;
+      // float d_w     = exp(-(d_diff * d_diff) / p_phi);
+
+      float d_diff = (center_normal.w - sample_normal.w) / (center_normal.w + 1e-2);
+      float d_w    = exp(-(d_diff * d_diff) / p_phi);
+      
+      float w = c_w * n_w * d_w * h[i] * h[j];
+      sum    += sample_color * w;
+      weight += w;
     }
   }
 
-  printf("bvh_depth: %i\n", bvh_depth);
-  printf("sizeof(vertex_t) * bvh_result.num_nodes * 36: %llu\n",
-    sizeof(vertex_t) * bvh_result.num_nodes * 36);
+  return sum / max(weight, 1e-6);
+}
 
-  gfx_buffer bvh_aabb_vbuf = gfx_make_buf(&(gfx_buffer_desc){
-    .data  = bvh_aabb_verts,
-    .size  = sizeof(vertex_t) * bvh_result.num_nodes * 36,
+void main() {
+    vec2 texel = 1.0 / vec2(textureSize(color, 0));
+    vec3 denoised = atrous_filter(color, gbuffer, uv, texel);
+    frag_color = vec4(denoised, 1.0);
+})",
+
+    .attributes =
+      {
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+      },
+    .texture_samplers =
+      {
+        [0] =
+          {
+            .glsl_name    = "color",
+            .stage        = GFX_STAGE_FRAGMENT,
+            .view_slot    = 0,
+            .sampler_slot = 0,
+          },
+        [1] =
+          {
+            .glsl_name    = "gbuffer",
+            .stage        = GFX_STAGE_FRAGMENT,
+            .view_slot    = 1,
+            .sampler_slot = 1,
+          },
+      },
+    .uniform_blocks[0] =
+      {
+        .stage = GFX_STAGE_FRAGMENT,
+        .size  = sizeof(denoise_uniforms_t),
+      },
+  });
+
+  gfx_pipeline denoise_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
+    .shader = denoise_shader,
+    .attributes =
+      {
+        [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
+      },
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
+    .colors[0] =
+      {
+        .pixel_format = GFX_PIXELFORMAT_RGBA32F,
+        .blend        = {.enabled = false},
+      },
+  });
+
+  // clang-format off
+  const float fullscreen_vertices[] = {
+      // positions          // uvs
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f, -1.0f, 0.0f,   1.0f, 0.0f, // bottom-right
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
+       1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
+      -1.0f,  1.0f, 0.0f,   0.0f, 1.0f  // top-left
+  };
+  // clang-format on
+
+  gfx_buffer fullscreen_vertex_buffer = gfx_make_buf(&(gfx_buffer_desc){
+    .data  = fullscreen_vertices,
+    .size  = sizeof(fullscreen_vertices),
     .type  = GFX_TYPE_VERTEX,
     .usage = GFX_USAGE_STATIC,
   });
 
-  gfx_buffer bvh_sorted_vbuf = gfx_make_buf(&(gfx_buffer_desc){
-    .data  = tri_soup,
-    .size  = sizeof(vertex_t) * num_tris * 3,
-    .type  = GFX_TYPE_VERTEX,
-    .usage = GFX_USAGE_STATIC,
-  });
+  gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
+    .vert = R"(#version 460 core
+layout (location = 0) in vec3 v_pos;
+layout (location = 1) in vec2 v_texcoord0;
+out vec2 uv;
+void main()
+{
+   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);
+   uv          = v_texcoord0;
+})",
+    .frag = R"(#version 460 core
+uniform sampler2D color_tex;
+in  vec2 uv;
+out vec4 frag_color;
 
-  // gfx_image color_image = gfx_make_image(&(gfx_image_desc){
-  //   .width        = window_w,
-  //   .height       = window_h,
-  //   .image_type   = GFX_IMAGETYPE_2D,
-  //   .pixel_format = GFX_PIXELFORMAT_RGBA8,
-  // });
+vec3 agxDefaultContrastApprox(vec3 x) {
+   vec3 x2 = x * x;
+   vec3 x4 = x2 * x2;
+   return 15.5      * x4 * x2
+        - 40.14    * x4 * x
+        + 31.96    * x4
+        - 6.868    * x2 * x
+        + 0.4298   * x2
+        + 0.1191   * x
+        - 0.00232;
+}
 
-  // gfx_view color_image_write_view = gfx_make_view(&(gfx_view_desc){
-  //   .image     = color_image,
-  //   .view_type = GFX_VIEWTYPE_STORAGEIMAGE,
-  //   .rw_usage  = GFX_WRITE_ONLY,
-  // });
+vec3 agx(vec3 val) {
+   const mat3 agx_mat = mat3(
+       0.842479062253094,  0.0423282422610123, 0.0423756549057051,
+       0.0784335999999992, 0.878468636469772,  0.0784336,
+       0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+   val = agx_mat * val;
+   val = clamp(log2(max(val, 1e-10)), -12.47393, 4.026069);
+   val = (val + 12.47393) / (4.026069 + 12.47393);
+   return agxDefaultContrastApprox(val);
+}
 
-  // gfx_view color_texture_view = gfx_make_view(&(gfx_view_desc){
-  //   .image     = color_image,
-  //   .view_type = GFX_VIEWTYPE_TEXTURE,
-  // });
+vec3 agxLook(vec3 val) {
+   return val;
 
-  // gfx_sampler color_texture_sampler = gfx_make_sampler(&(gfx_sampler_desc){
-  //   .min_filter    = GFX_FILTER_LINEAR,
-  //   .mag_filter    = GFX_FILTER_LINEAR,
-  //   .mipmap_filter = GFX_FILTER_LINEAR,
-  //   .wrap_u        = GFX_WRAP_CLAMP_TO_EDGE,
-  //   .wrap_v        = GFX_WRAP_CLAMP_TO_EDGE,
-  // });
+   const vec3  slope      = vec3(1.1, 1.05, 0.95);
+   const vec3  power      = vec3(1.1);
+   const float saturation = 1.3;
+   val                    = val * slope;
+   val                    = pow(max(val, 0.0), power);
+   float luma             = dot(val, vec3(0.2126, 0.7152, 0.0722));
+   val                    = mix(vec3(luma), val, saturation);
+   return val;
+}
 
-  // for (int i = 0; i < cornell_box_triangle_count; i++) {
-  //   scene_triangles[num_scene_triangles++] = (triangle_t){
-  //     .vertices[0] = cornell_box_vertices[i * 3],
-  //     .vertices[1] = cornell_box_vertices[i * 3 + 1],
-  //     .vertices[2] = cornell_box_vertices[i * 3 + 2],
-  //   };
-  // }
+vec3 agxEotf(vec3 val) {
+   const mat3 agx_mat_inv = mat3(
+        1.19687900512017,   -0.0528968517574562, -0.0529716355144438,
+       -0.0980208811401368,  1.15190312990417,   -0.0980434501171241,
+       -0.0990297440797205, -0.0989611768448433,  1.15107367264116);
+   val = agx_mat_inv * val;
+   return max(val, 0.0);
+}
 
-  // gfx_buffer scene_triangle_buf = gfx_make_buf(&(gfx_buffer_desc){
-  //   .data  = scene_triangles,
-  //   .size  = scene_triangles_size,
-  //   .type  = GFX_TYPE_STORAGE,
-  //   .usage = GFX_USAGE_STATIC,
-  // });
+vec3 pq_encode(vec3 linear) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 Lp = pow(linear / 10000.0, vec3(m1));
+    return pow((c1 + c2 * Lp) / (1.0 + c3 * Lp), vec3(m2));
+}
 
-  // gfx_buffer cornell_box_vbuf = gfx_make_buf(&(gfx_buffer_desc){
-  //   .data  = cornell_box_vertices,
-  //   .size  = sizeof(cornell_box_vertices),
-  //   .type  = GFX_TYPE_VERTEX,
-  //   .usage = GFX_USAGE_STATIC,
-  // });
+void main() {
+   float exposure  = 1.0;
+   vec3 hdr        = texture(color_tex, uv).rgb * exposure;
 
-  gfx_shader scene_directlight_shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert = "#version 460 core\n"
-            "layout (location = 0) in vec3 v_pos;\n"
-            "layout (location = 1) in vec3 v_normal;\n"
-            "uniform mat4 view;\n"
-            "uniform mat4 proj;\n"
-            "out vec3 pos;\n"
-            "out vec3 normal;\n"
-            "void main()\n"
-            "{\n"
-            "   vec4 mvp_pos = proj * view * vec4(v_pos.x, v_pos.y, v_pos.z, "
-            "1.0);\n"
-            "   gl_Position = mvp_pos;\n"
-            "   pos    = v_pos;\n"
-            "   normal = v_normal;\n"
-            "}\0",
-    .frag = "#version 460 core\n"
-            "in vec3 pos;\n"
-            "in vec3 normal;\n"
-            "out vec4 FragColor;\n"
-            "void main()\n"
-            "{\n"
-            "   vec3 lightCol = vec3(1.0, 0.9, 0.7);\n"
-            "   vec3 lightPos = vec3(278.0, 548.8, 279.5);\n"
-            "   vec3 toLight  = lightPos - pos;\n"
-            "   float dist    = length(toLight);\n"
-            "   vec3 lightDir = toLight / dist;\n"
-            "   float ndotl   = max(dot(normal, lightDir), 0.0);\n"
-            "   ndotl         = mix(0.1, 1.0, ndotl);\n"
-            "\n"
-            "   float falloff = 1.0 / (1.0 + dist * 0.0001);\n"
-            "\n"
-            "   vec3 baseCol  = vec3(1.0, 1.0, 1.0);\n"
-            "   vec3 ambient  = vec3(0.05, 0.07, 0.1);\n"
-            "   vec3 diffuse  = baseCol * lightCol * ndotl * falloff;\n"
-            "\n"
-            "   FragColor     = vec4(ambient + diffuse, 1);\n"
-            "}\n\0",
+   // True HDR
+   // Scale to nits (assuming 1.0 = 100 nits)
+   // float peak_nits = 1000.0;
+   // hdr *= 100.0;
+   // hdr = clamp(hdr, 0.0, peak_nits);
+   // vec3 encoded = pq_encode(hdr);
+   // frag_color = vec4(encoded, 1.0);
+
+   // sRGB
+   vec3 tonemapped = agxEotf(agxLook(agx(hdr)));
+   vec3 srgb       = pow(tonemapped, vec3(1.0/2.2));
+   frag_color      = vec4(srgb, 1.0);
+})",
     .attributes =
+      {
+        [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
+        [1] = {.glsl_name = "v_texcoord0", .format = GFX_VERTEX_FORMAT_VEC2},
+      },
+    .texture_samplers =
       {
         [0] =
           {
-            .glsl_name = "v_pos",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-        [1] =
-          {
-            .glsl_name = "v_normal",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-      },
-    .uniform_blocks[0] =
-      {
-        .stage = GFX_SHADERSTAGE_VERTEX,
-        .size  = sizeof(cam_uniforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
+            .glsl_name    = "color_tex",
+            .stage        = GFX_STAGE_FRAGMENT,
+            .view_slot    = 0,
+            .sampler_slot = 0,
           },
       },
   });
-
-  gfx_pipeline scene_directlight_pipeline =
+  gfx_pipeline post_processing_pipeline =
     gfx_make_pipeline(&(gfx_pipeline_desc){
-      .shader = scene_directlight_shader,
+      .shader = post_processing_shader,
       .attributes =
         {
           [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
-          [1] = {.format = GFX_VERTEX_FORMAT_VEC3},
+          [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
         },
       .primitive = GFX_PRIMITIVE_TRIANGLES,
-      .depth =
-        {
-          .is_test      = true,
-          .is_write     = true,
-          .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-          .compare_func = GFX_COMPARE_LEQUAL,
-        },
-      .index                 = GFX_INDEX_FORMAT_UINT32,
-      .cull                  = GFX_CULL_BACK,
-      .polygon_offset        = true,
-      .polygon_offset_factor = 1.0f,
-      .polygon_offset_units  = 1.0f,
     });
-
-  gfx_shader bvh_visualization_shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert =
-      "#version 460 core\n"
-      "layout (location = 0) in vec3 v_pos;\n"
-      "layout (location = 1) in vec3 v_normal;\n"
-      "uniform mat4 view;\n"
-      "uniform mat4 proj;\n"
-      "void main()\n"
-      "{\n"
-      "   gl_Position = proj * view * vec4(v_pos.x, v_pos.y,v_pos.z, 1.0);\n"
-      "}\0",
-    .frag = "#version 460 core\n"
-            "uniform int depth;\n"
-            "uniform int max_depth;\n"
-            "uniform int num_tris;\n"
-            "out vec4 FragColor;\n"
-            "void main()\n"
-            "{\n"
-            "   float t = 1-float(depth) /  float(max_depth);\n"
-            "   float alpha = 0.01 + t * 0.1;\n"
-            "   FragColor = vec4(1,1,1,alpha);\n"
-            // "   FragColor   = vec4(1.0, 1.0, 1.0, 0.1);\n"
-            "}\n\0",
-    .attributes =
-      {
-        [0] =
-          {
-            .glsl_name = "v_pos",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-        [1] =
-          {
-            .glsl_name = "v_normal",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-      },
-    .uniform_blocks[0] =
-      {
-        .stage = GFX_SHADERSTAGE_VERTEX,
-        .size  = sizeof(bvh_visualization_vert_unforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
-      },
-    .uniform_blocks[1] =
-      {
-        .stage = GFX_SHADERSTAGE_FRAGMENT,
-        .size  = sizeof(bvh_visualization_frag_unforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "depth", .format = GFX_UNIFORM_FORMAT_INT},
-            [1] = {.glsl_name = "max_depth", .format = GFX_UNIFORM_FORMAT_INT},
-            [2] = {.glsl_name = "num_tris", .format = GFX_UNIFORM_FORMAT_INT},
-          },
-      },
-  });
-  gfx_pipeline bvh_visualization_pipeline =
-    gfx_make_pipeline(&(gfx_pipeline_desc){
-      .shader = bvh_visualization_shader,
-      .attributes =
-        {
-          [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
-          [1] = {.format = GFX_VERTEX_FORMAT_VEC3},
-        },
-      .primitive = GFX_PRIMITIVE_TRIANGLES,
-      .depth =
-        {
-          .is_test      = true,
-          .is_write     = false,
-          .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-          .compare_func = GFX_COMPARE_ALWAYS,
-        },
-      .cull = GFX_CULL_BACK,
-      .colors[0] =
-        {
-
-          .pixel_format = GFX_PIXELFORMAT_RGBA8,
-          .blend =
-            {
-              .enabled          = true,
-              .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
-              .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              .op_rgb           = GFX_BLEND_ADD,
-              .src_factor_alpha = GFX_BLEND_ONE,
-              .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              .op_alpha         = GFX_BLEND_ADD,
-            },
-        },
-    });
-
-  gfx_shader bvh_tris_visualization_shader = gfx_make_shader(&(gfx_shader_desc){
-    .vert =
-      "#version 460 core\n"
-      "layout (location = 0) in vec3 v_pos;\n"
-      "layout (location = 1) in vec3 v_normal;\n"
-      "uniform mat4 view;\n"
-      "uniform mat4 proj;\n"
-      "void main()\n"
-      "{\n"
-      "   gl_Position = proj * view * vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
-      "}\0",
-    .frag = "#version 460 core\n"
-            "out vec4 FragColor;\n"
-            "void main()\n"
-            "{\n"
-            "   FragColor  = vec4(1.0, 0.0, 0.0, 0.5);\n"
-            "}\n\0",
-    .attributes =
-      {
-        [0] =
-          {
-            .glsl_name = "v_pos",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-        [1] =
-          {
-            .glsl_name = "v_normal",
-            .format    = GFX_VERTEX_FORMAT_VEC3,
-          },
-      },
-    .uniform_blocks[0] =
-      {
-        .stage = GFX_SHADERSTAGE_VERTEX,
-        .size  = sizeof(cam_uniforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
-      },
-  });
-
-  gfx_pipeline bvh_tris_visualization_pipeline =
-    gfx_make_pipeline(&(gfx_pipeline_desc){
-      .shader = bvh_tris_visualization_shader,
-      .attributes =
-        {
-          [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
-          [1] = {.format = GFX_VERTEX_FORMAT_VEC3},
-        },
-      .primitive = GFX_PRIMITIVE_TRIANGLES,
-      .depth =
-        {
-          .is_test      = true,
-          .is_write     = true,
-          .pixel_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-          .compare_func = GFX_COMPARE_LEQUAL,
-        },
-      .cull = GFX_CULL_NONE,
-      .colors[0] =
-        {
-
-          .pixel_format = GFX_PIXELFORMAT_RGBA8,
-          .blend =
-            {
-              .enabled = false,
-              // .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
-              // .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              // .op_rgb           = GFX_BLEND_ADD,
-              // .src_factor_alpha = GFX_BLEND_ONE,
-              // .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-              // .op_alpha         = GFX_BLEND_ADD,
-            },
-        },
-    });
-
-  //   gfx_shader compute_shader = gfx_make_shader(&(gfx_shader_desc){
-  //     .compute = R"(
-  // #version 460 core
-  //
-  // layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
-  //
-  // layout(rgba8, binding = 0) uniform writeonly image2D out_tex;
-  //
-  // void main() {
-  //   uint gid_x = gl_GlobalInvocationID.x;
-  //   uint gid_y = gl_GlobalInvocationID.y;
-  //
-  //   ivec2 size = imageSize(out_tex);
-  //   if (gid_x >= uint(size.x) || gid_y >= uint(size.y)) return;
-  //
-  //   ivec2 texel_coord = ivec2(gid_x, gid_y);
-  //   imageStore(out_tex, texel_coord, vec4(1.0, 1.0, 1.0, 1.0));
-  // }
-  // )",
-  //     .shader_images[0] =
-  //       {
-  //         .stage     = GFX_SHADERSTAGE_COMPUTE,
-  //         .glsl_name = "out_tex",
-  //         .view_slot = 0,
-  //       },
-  //   });
-
-  // gfx_pipeline compute_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
-  //   .is_compute = true,
-  //   .shader     = compute_shader,
-  // });
-
-  // // clang-format off
-  // const float fullscreen_vertices[] = {
-  //     // positions          // uvs
-  //     -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
-  //      1.0f, -1.0f, 0.0f,   1.0f, 0.0f, // bottom-right
-  //      1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
-  //     -1.0f, -1.0f, 0.0f,   0.0f, 0.0f, // bottom-left
-  //      1.0f,  1.0f, 0.0f,   1.0f, 1.0f, // top-right
-  //     -1.0f,  1.0f, 0.0f,   0.0f, 1.0f  // top-left
-  // };
-  // // clang-format on
-
-  // gfx_buffer fullscreen_vertex_buffer = gfx_make_buf(&(gfx_buffer_desc){
-  //   .data  = fullscreen_vertices,
-  //   .size  = sizeof(fullscreen_vertices),
-  //   .type  = GFX_TYPE_VERTEX,
-  //   .usage = GFX_USAGE_STATIC,
-  // });
-
-  // gfx_shader post_processing_shader = gfx_make_shader(&(gfx_shader_desc){
-  //   .vert = "#version 460 core\n"
-  //           "layout (location = 0) in vec3 v_pos;\n"
-  //           "layout (location = 1) in vec2 v_texcoord0;\n"
-  //           "out vec2 uv;"
-  //           "void main()\n"
-  //           "{\n"
-  //           "   gl_Position = vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
-  //           "   uv          = v_texcoord0;\n"
-  //           "}\0",
-  //   .frag = "#version 460 core\n"
-  //           "uniform sampler2D color_tex;\n"
-  //           "in  vec2 uv;\n"
-  //           "out vec4 frag_color;\n"
-  //           "void main() {\n"
-  //           "    frag_color = texture(color_tex, uv);\n"
-  //           "}\n\0",
-  //   .attributes =
-  //     {
-  //       [0] = {.glsl_name = "v_pos", .format = GFX_VERTEX_FORMAT_VEC3},
-  //       [1] = {.glsl_name = "v_texcoord0", .format =
-  //       GFX_VERTEX_FORMAT_VEC2},
-  //     },
-  //   .texture_samplers =
-  //     {
-  //       [0] =
-  //         {
-  //           .glsl_name    = "color_tex",
-  //           .stage        = GFX_SHADERSTAGE_FRAGMENT,
-  //           .view_slot    = 0,
-  //           .sampler_slot = 0,
-  //         },
-  //     },
-  // });
-  //
-  // gfx_pipeline post_processing_pipeline =
-  //   gfx_make_pipeline(&(gfx_pipeline_desc){
-  //     .shader = post_processing_shader,
-  //     .attributes =
-  //       {
-  //         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
-  //         [1] = {.format = GFX_VERTEX_FORMAT_VEC2},
-  //       },
-  //     .primitive = GFX_PRIMITIVE_TRIANGLES,
-  //   });
 
   gfx_swapchain swapchain = {
     .opengl = {.framebuffer = 0},
@@ -1617,23 +2538,15 @@ int main(void) {
 
   int tab_pressed_last_frame   = GLFW_RELEASE;
   int space_pressed_last_frame = GLFW_RELEASE;
-
-  // int render_mode_idx  = 0;
-  int num_camera_modes = 2;
-
-  int current_depth       = 0;
-  double last_change_time = get_time_seconds();
-
-  // bvh_node_t *root                  = &bvh_result.nodes[0];
-  // bvh_node_t *current_triangle_node = root;
-
-  int current_vertex_idx = 0;
-
-  int camera_mode = 0;
+  int camera_mode              = 0;
+  int num_camera_modes         = 2;
+  int render_mode              = 0;
+  int num_render_modes         = 2;
+  int frame_index              = 0;
 
   srand(time(NULL));
+
   while (!glfwWindowShouldClose(window)) {
-    // clang-format on
     double t1 = get_time_seconds();
     double dt = t1 - t0;
     t0        = t1;
@@ -1641,32 +2554,27 @@ int main(void) {
     int w, h;
     glfwGetFramebufferSize(window, &w, &h);
 
-    int enter_state = glfwGetKey(window, GLFW_KEY_SPACE);
-    if (enter_state == GLFW_PRESS && space_pressed_last_frame == GLFW_RELEASE) {
+    int tab_state = glfwGetKey(window, GLFW_KEY_TAB);
+    if (tab_state == GLFW_PRESS && tab_pressed_last_frame == GLFW_RELEASE) {
       camera_mode++;
       if (camera_mode >= num_camera_modes)
         camera_mode = 0;
-    }
-    space_pressed_last_frame = enter_state;
 
-    int tab_state = glfwGetKey(window, GLFW_KEY_TAB);
-    if (tab_state == GLFW_PRESS && tab_pressed_last_frame == GLFW_RELEASE) {
-      current_depth++;
-      if (current_depth >= bvh_depth) {
-        current_depth = 0;
-      }
-
-      // bool changed = false;
-      //
-      // while (!changed || current_vertex_idx < 0 ||
-      //        current_vertex_idx > num_tris - 1) {
-      //   current_vertex_idx = rand() % num_tris;
-      //   changed            = true;
-      // }
+      frame_index = 0;
     }
     tab_pressed_last_frame = tab_state;
 
-    cam_state_t cam_state;
+    int enter_state = glfwGetKey(window, GLFW_KEY_SPACE);
+    if (enter_state == GLFW_PRESS && space_pressed_last_frame == GLFW_RELEASE) {
+      render_mode++;
+      if (render_mode >= num_render_modes) {
+        render_mode = 0;
+      }
+      frame_index = 0;
+    }
+    space_pressed_last_frame = enter_state;
+
+    cam_state_t cam_state = {0};
 
     switch (camera_mode) {
     case 0:
@@ -1679,261 +2587,103 @@ int main(void) {
       break;
     }
 
-    // Draw the base scene
-    // gfx_use_pipeline(&cornell_box_directlight_pipeline);
-    // cam_uniforms_t cam_uniforms = {
-    //   .proj = cam_state.proj,
-    //   .view = cam_state.view,
-    // };
-    // gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    // gfx_use_bindings(&(gfx_bindings){
-    //   .vertex_buffer = cornell_box_vbuf,
-    // });
-    // gfx_draw(0, cornell_box_vertex_count, 1);
-
-    // Draw triangles of a selected node
-    if (get_time_seconds() > last_change_time + 0.5f) {
-      last_change_time = get_time_seconds();
-      // current_triangle_node = &bvh_result.nodes[current_triangle_idx++];
-      // current_depth++;
-      // if (current_depth >= bvh_depth) {
-      //   current_depth = 0;
-      // }
+    if (cam_state.changed) {
+      frame_index = 0;
     }
 
-    // gfx_use_pipeline(&bvh_tris_visualization_pipeline);
-    // gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    // gfx_use_bindings(&(gfx_bindings){
-    //   .vertex_buffer = cornell_box_vbuf,
-    // });
-    // for (int i = 0; i < bvh_result.num_nodes; i++) {
-    //   if (i == current_node) {
-    //     const bvh_node_t *node = &bvh_result.nodes[i];
-    //     gfx_draw(node->triangle_idx * 3, node->num_triangles * 3, 1);
-    //   }
+    // Global illumination path trace pass
+    gfx_pass compute_pass = {.is_compute = true};
+    gfx_begin_pass(&compute_pass);
+    gfx_use_pipeline(&compute_pipeline);
+    gfx_use_bindings(&(gfx_bindings){
+      .views[0]           = accumulation_image_readwrite_view,
+      .views[1]           = gbuffer_image_write_view,
+      .views[2]           = color_image_write_view,
+      .storage_buffers[0] = gpu_triangles_ssbo,
+      .storage_buffers[1] = gpu_bvh_nodes_ssbo,
+    });
+    gpu_camera_t gpu_cam = get_gpu_camera(cam_state);
+    gfx_use_uniforms(0, &gpu_cam, sizeof(gpu_camera_t));
+    gpu_frame_t gpu_frame = {
+      .frame_index       = frame_index,
+      .samples_per_frame = 8,
+      .max_bounces       = 8,
+      .render_mode       = render_mode,
+      ._pad              = 0,
+    };
+    gfx_use_uniforms(1, &gpu_frame, sizeof(gpu_frame_t));
+    gfx_dispatch((w + 15) / 16, (h + 15) / 16, 1);
+    gfx_end_pass(&compute_pass);
+
+    // // À-Trous denoise pass
+    // int step_width = 1;
+    // for (int i = 0; i < 5; i++) {
+    //   bool even = (i % 2 == 0);
+    //   // Read from: pass 0 reads color_image, then alternate a/b
+    //   gfx_view read_view =
+    //     (i == 0) ? color_texture_view
+    //              : (even ? denoised_texture_view_b :
+    //              denoised_texture_view_a);
+    //
+    //   // Write to: alternate a/b
+    //   gfx_view write_attachment =
+    //     even ? denoised_color_attachment_a : denoised_color_attachment_b;
+    //
+    //   gfx_pass denoise_pass = {
+    //     .width        = w,
+    //     .height       = h,
+    //     .color_format = GFX_PIXELFORMAT_RGBA32F,
+    //     .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
+    //     .swapchain    = swapchain,
+    //     .attachments =
+    //       {
+    //         .colors[0] = write_attachment,
+    //       },
+    //   };
+    //   gfx_begin_pass(&denoise_pass);
+    //   gfx_use_pipeline(&denoise_pipeline);
+    //   gfx_use_bindings(&(gfx_bindings){
+    //     .vertex_buffer = fullscreen_vertex_buffer,
+    //
+    //     .views[0]    = read_view,
+    //     .samplers[0] = color_texture_sampler,
+    //     .views[1]    = gbuffer_texture_view,
+    //     .samplers[1] = gbuffer_texture_sampler,
+    //   });
+    //   denoise_uniforms_t denoise_uniforms = {
+    //     .step_width = step_width,
+    //   };
+    //   gfx_use_uniforms(0, &denoise_uniforms, sizeof(denoise_uniforms_t));
+    //   gfx_draw(0, 6, 1);
+    //   gfx_end_pass(&denoise_pass);
+    //
+    //   step_width *= 2;
     // }
 
-    gfx_pass pass = {
+    // // Post-processing pass
+    gfx_pass render_pass = {
       .width        = w,
       .height       = h,
-      .color_format = GFX_PIXELFORMAT_RGBA8,
+      .color_format = GFX_PIXELFORMAT_RGBA32F,
       .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
       .swapchain    = swapchain,
     };
-    gfx_begin_pass(&pass);
-
-    // Draw scene geometry
-    gfx_use_pipeline(&scene_directlight_pipeline);
-    cam_uniforms_t cam_uniforms = {
-      .proj = cam_state.proj,
-      .view = cam_state.view,
-    };
-    gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
+    gfx_begin_pass(&render_pass);
+    gfx_use_pipeline(&post_processing_pipeline);
     gfx_use_bindings(&(gfx_bindings){
-      .vertex_buffer = gfx_model.vbuf,
-      .index_buffer  = gfx_model.ibuf,
+      .vertex_buffer = fullscreen_vertex_buffer,
+      .views[0]      = color_texture_view,
+      .samplers[0]   = color_texture_sampler,
     });
-    for (unsigned int i = 0; i < gfx_model.num_gfx_meshes; i++) {
-      const gfx_mesh_t *gfx_m = &gfx_model.gfx_meshes[i];
-      gfx_draw(gfx_m->index_offset, gfx_m->num_indices, 1);
-    }
-
-    // for (int i = 0; i < bvh_result.num_nodes; i++) {
-    //   if (bvh_result.nodes[i].depth != current_depth) {
-    //     continue;
-    //   }
-    //
-    //   bvh_node_t *current_node = &bvh_result.nodes[i];
-    //
-    //   // Draw current BVH aabb
-    //   gfx_use_pipeline(&bvh_visualization_pipeline);
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .vertex_buffer = bvh_aabb_vbuf,
-    //   });
-    //
-    //   bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
-    //     .proj = cam_state.proj,
-    //     .view = cam_state.view,
-    //   };
-    //   bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
-    //     .depth     = current_node->depth,
-    //     .max_depth = bvh_depth,
-    //     .num_tris  = current_node->num_vertices / 3,
-    //   };
-    //
-    //   gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
-    //   gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
-    //   gfx_draw(i * 36, 36, 1);
-    // }
-
-    // vec3_t cam_to_target = vec3_normalize(vec3_sub(cam_target, cam_pos));
-
-    // gfx_draw(current_triangle_node->vertex_idx,
-    //   current_triangle_node->num_vertices, 1);
-
-    gfx_use_pipeline(&bvh_visualization_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
-      .vertex_buffer = bvh_aabb_vbuf,
-    });
-    bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
-      .proj = cam_state.proj,
-      .view = cam_state.view,
-    };
-    gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
-    vec3_t cam_forward = cam_state.forward;
-    const ray_t ray    = {.origin = cam_state.pos, .dir = cam_forward};
-
-    hit_info_t hit_info;
-    float t = traverse_bvh_visual(
-      &ray, tri_soup, bvh_result.nodes, 0, 1e30f, bvh_depth, &hit_info);
-    // float t =
-    //   traverse_bvh(&ray, tri_soup, bvh_result.nodes, 0, 1e30f, &hit_info);
-
-    if (t > 0 && hit_info.hit_vertex_idx != -1 && hit_info.hit_node_idx != -1) {
-      // printf("t: %f\n", t);
-
-      // Draw current BVH triangles
-      gfx_use_pipeline(&bvh_tris_visualization_pipeline);
-      gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-      gfx_use_bindings(&(gfx_bindings){
-        .vertex_buffer = bvh_sorted_vbuf,
-      });
-
-      bvh_node_t *node = &bvh_result.nodes[hit_info.hit_node_idx];
-      gfx_draw(node->vertex_idx, node->num_vertices, 1);
-      // gfx_draw(hit_info.hit_vertex_idx, 3, 1);
-    }
-
-    gfx_end_pass(&pass);
-
-    // switch (render_mode_idx) {
-    // case 0: {
-    //   gfx_pass pass = {
-    //     .width        = w,
-    //     .height       = h,
-    //     .color_format = GFX_PIXELFORMAT_RGBA8,
-    //     .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    //     .swapchain    = swapchain,
-    //   };
-    //   gfx_begin_pass(&pass);
-    //   gfx_use_pipeline(&cornell_box_directlight_pipeline);
-    //
-    //   cam_uniforms_t cam_uniforms = {
-    //     .proj = cam_state.proj,
-    //     .view = cam_state.view,
-    //   };
-    //   gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .vertex_buffer = cornell_box_vbuf,
-    //   });
-    //   gfx_draw(0, cornell_box_vertex_count, 1);
-    //   gfx_end_pass(&pass);
-    //
-    //   break;
-    // }
-    // case 1: {
-    //   gfx_pass bvh_visualization_pass = {
-    //     .width        = w,
-    //     .height       = h,
-    //     .color_format = GFX_PIXELFORMAT_RGBA8,
-    //     .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    //     .swapchain    = swapchain,
-    //   };
-    //
-    //   gfx_begin_pass(&bvh_visualization_pass);
-    //
-    //   // Draw the base scene
-    //   // gfx_use_pipeline(&cornell_box_directlight_pipeline);
-    //   cam_uniforms_t cam_uniforms = {
-    //     .proj = cam_state.proj,
-    //     .view = cam_state.view,
-    //   };
-    //   // gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    //   // gfx_use_bindings(&(gfx_bindings){
-    //   //   .vertex_buffer = cornell_box_vbuf,
-    //   // });
-    //   // gfx_draw(0, cornell_box_vertex_count, 1);
-    //
-    //   // Draw triangles of a selected node
-    //   if (get_time_seconds() > last_change_time + 1.0f) {
-    //     node_index++;
-    //     if (node_index >= bvh_result.num_nodes - 1) {
-    //       node_index = 0;
-    //     }
-    //     last_change_time = get_time_seconds();
-    //   }
-    //
-    //   gfx_use_pipeline(&bvh_tris_visualization_pipeline);
-    //   gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .vertex_buffer = cornell_box_vbuf,
-    //   });
-    //   const bvh_node_t *node = &bvh_result.nodes[node_index];
-    //   // triangle_t *t          = &scene_triangles[node->num_triangles];
-    //
-    //   gfx_draw(node->triangle_idx / 3, node->num_triangles * 3, 1);
-    //
-    //   // Draw the BVH aabb boxes
-    //   gfx_use_pipeline(&bvh_visualization_pipeline);
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .vertex_buffer = bvh_aabb_vbuf,
-    //   });
-    //
-    //   for (int i = 0; i < bvh_result.num_nodes; i++) {
-    //     bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
-    //       .proj = cam_state.proj,
-    //       .view = cam_state.view,
-    //     };
-    //     bvh_visualization_frag_unforms_t bvh_frag_uniforms = {
-    //       .depth     = bvh_result.nodes[i].depth,
-    //       .max_depth = max_depth,
-    //       .num_tris  = bvh_result.nodes[i].num_triangles,
-    //     };
-    //     gfx_use_uniforms(0, &bvh_vert_uniforms, sizeof(bvh_vert_uniforms));
-    //     gfx_use_uniforms(1, &bvh_frag_uniforms, sizeof(bvh_frag_uniforms));
-    //     gfx_draw(i * 36, 36, 1);
-    //   }
-    //
-    //   gfx_end_pass(&bvh_visualization_pass);
-    //   break;
-    // }
-    // case 2: {
-    //   gfx_pass compute_pass = {.is_compute = true};
-    //   gfx_begin_pass(&compute_pass);
-    //   gfx_use_pipeline(&compute_pipeline);
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .storage_buffers[0] = scene_triangle_buf,
-    //     .views[0]           = color_image_write_view,
-    //   });
-    //   gfx_dispatch((w + 15) / 16, (h + 15) / 16, 1);
-    //   gfx_end_pass(&compute_pass);
-    //
-    //   gfx_pass render_pass = {
-    //     .width        = w,
-    //     .height       = h,
-    //     .color_format = GFX_PIXELFORMAT_RGBA8,
-    //     .depth_format = GFX_PIXELFORMAT_DEPTH_STENCIL,
-    //     .swapchain    = swapchain,
-    //   };
-    //   gfx_begin_pass(&render_pass);
-    //   gfx_use_pipeline(&post_processing_pipeline);
-    //   gfx_use_bindings(&(gfx_bindings){
-    //     .vertex_buffer = fullscreen_vertex_buffer,
-    //     .views[0]      = color_texture_view,
-    //     .samplers[0]   = color_texture_sampler,
-    //   });
-    //   gfx_draw(0, 6, 1); // fullscreen quad
-    //   gfx_end_pass(&render_pass);
-    //   break;
-    // }
-    //
-    //   // num_render_modes
-    // }
+    gfx_draw(0, 6, 1);
+    gfx_end_pass(&render_pass);
 
     gfx_flush();
 
     glfwSwapBuffers(window);
     glfwPollEvents();
+
+    frame_index++;
   }
 
   gfx_shut();
