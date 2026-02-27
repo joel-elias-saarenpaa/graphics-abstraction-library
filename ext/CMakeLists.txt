@@ -3,9 +3,7 @@ option(GLFW_BUILD_EXAMPLES  "" OFF)
 option(GLFW_BUILD_TESTS 	"" OFF)
 option(GLFW_BUILD_DOCS 		"" OFF)
 option(GLFW_INSTALL 		"" OFF)
-
 add_subdirectory(glfw-3.4)
-set_target_properties(glfw update_mappings PROPERTIES FOLDER "ext/glfw-3.4")
 
 # Glad
 add_subdirectory(glad_opengl_46_core)
