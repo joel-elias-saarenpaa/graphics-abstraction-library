@@ -303,15 +303,16 @@ typedef struct _gfx_texture_sampler {
 } gfx_texture_sampler;
 
 typedef struct _gfx_shader_storage {
-  const char *glsl_name;
+  // const char *glsl_name;
   gfx_shader_stage stage;
-  gfx_readwrite_usage usage;
+  gfx_readwrite_usage access;
+  // gfx_buffer_usage usage;
 } gfx_shader_storage;
 
 typedef struct _gfx_shader_image {
   const char *glsl_name;
   gfx_shader_stage stage;
-  int view_slot;
+  // int view_slot;
 } gfx_shader_image;
 
 typedef struct _gfx_vertex_layout {
@@ -338,8 +339,9 @@ typedef struct _gfx_glsl_uniform {
 
 typedef struct _gfx_uniform_block {
   gfx_shader_stage stage;
+  gfx_buffer_usage usage;
   uint32_t size;
-  gfx_glsl_uniform glsl_uniforms[GFX_MAX_UNIFORMBLOCK_MEMBERS];
+  // gfx_glsl_uniform glsl_uniforms[GFX_MAX_UNIFORMBLOCK_MEMBERS];
 } gfx_uniform_block;
 
 typedef struct _gfx_opengl_swapchain {
@@ -404,8 +406,8 @@ typedef struct _gfx_shader_desc {
   gfx_vertex_shader_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
   gfx_texture_sampler texture_samplers[GFX_MAX_SHADER_TEXTURE_SAMPLERS];
   gfx_uniform_block uniform_blocks[GFX_MAX_UNIFORMBLOCK_BINDSLOTS];
-  gfx_shader_storage shader_storages[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
-  gfx_shader_image shader_images[GFX_MAX_SHADER_IMAGES];
+  gfx_shader_storage storage_buffers[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
+  gfx_shader_image images[GFX_MAX_SHADER_IMAGES];
 } gfx_shader_desc;
 
 typedef struct _gfx_color_target_state {
@@ -905,13 +907,17 @@ typedef struct _gfx_gl_uniform {
 } gfx_gl_uniform_t;
 
 typedef struct _gfx_gl_uniform_block_t {
-  int num_uniforms;
-  gfx_gl_uniform_t uniforms[GFX_MAX_UNIFORMBLOCK_MEMBERS];
+  // int num_uniforms;
+  // gfx_gl_uniform_t uniforms[GFX_MAX_UNIFORMBLOCK_MEMBERS];
+  GLuint gl_ubo;
+  int bind_slot;
+  gfx_buffer_usage usage;
+  void *mapped_range_ptr;
 } gfx_gl_uniform_block_t;
 
 typedef struct _gfx_gl_shader_storage_t {
   GLint gl_bindslot;
-  gfx_readwrite_usage usage;
+  gfx_readwrite_usage access;
 } gfx_gl_shader_storage_t;
 
 typedef struct _gfx_gl_shader_storage_image_t {
@@ -1918,29 +1924,7 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
 
     // Resolve uniform blocks
     for (int i = 0; i < GFX_MAX_UNIFORMBLOCK_BINDSLOTS; i++) {
-      if (desc->uniform_blocks[i].stage == GFX_SHADERSTAGE_INVALID)
-        continue;
-
-      const gfx_uniform_block *desc_ub  = &desc->uniform_blocks[i];
       gfx_gl_uniform_block_t *shader_ub = &shader->gl_uniform_blocks[i];
-      shader_ub->num_uniforms           = 0;
-
-      uint32_t uniform_offset = 0;
-      for (int j = 0; j < GFX_MAX_UNIFORMBLOCK_MEMBERS; j++) {
-        const gfx_glsl_uniform *desc_uf = &desc_ub->glsl_uniforms[j];
-        gfx_gl_uniform_t *shader_uf     = &shader_ub->uniforms[j];
-
-        if (desc->uniform_blocks[i].glsl_uniforms[j].format ==
-            GFX_UNIFORM_FORMAT_INVALID) {
-          shader_uf->gl_loc = -1;
-          shader_uf->count  = 0;
-          shader_uf->offset = 0;
-          shader_uf->format = GFX_UNIFORM_FORMAT_INVALID;
-          continue;
-        }
-
-        GLint gl_loc = glGetUniformLocation(gl_prog, desc_uf->glsl_name);
-        _GFX_CHECK_GL_ERROR();
 
       if (desc->uniform_blocks[i].stage == GFX_STAGE_INVALID) {
         shader_ub->bind_slot = -1;
@@ -1949,20 +1933,81 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         continue;
       }
 
-        const int count =
-          1; // TODO: Assuming that there are no array types for now
-        uint32_t u_alignment = _gfx_uniform_alignment(desc_uf->format, count);
-        uniform_offset       = _gfx_align_u32(uniform_offset, u_alignment);
+      const gfx_uniform_block *desc_ub = &desc->uniform_blocks[i];
 
-        shader_uf->gl_loc = gl_loc;
-        shader_uf->format = desc_uf->format;
-        shader_uf->count  = (uint16_t)count;
-        shader_uf->offset = (uint16_t)uniform_offset;
+      GLuint ubo = 0;
+      void *ptr  = NULL;
 
-        uniform_offset += _gfx_uniform_size(desc_uf->format, count);
-        shader_ub->num_uniforms++;
+      switch (desc_ub->usage) {
+      case GFX_USAGE_STATIC:
+        // Create and upload the UBO
+        glCreateBuffers(1, &ubo);
+        _GFX_CHECK_GL_ERROR();
+        glNamedBufferStorage(ubo, desc_ub->size, NULL, GL_DYNAMIC_STORAGE_BIT);
+        _GFX_CHECK_GL_ERROR();
+        break;
+      case GFX_USAGE_DYNAMIC:
+      case GFX_USAGE_STREAM:
+        glNamedBufferStorage(ubo, desc_ub->size, NULL,
+          GL_DYNAMIC_STORAGE_BIT | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT |
+            GL_MAP_COHERENT_BIT);
+        _GFX_CHECK_GL_ERROR();
+        ptr = glMapNamedBufferRange(ubo, 0, desc_ub->size,
+          GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT);
+        _GFX_CHECK_GL_ERROR();
+        break;
       }
+
+      shader_ub->bind_slot        = i;
+      shader_ub->gl_ubo           = ubo;
+      shader_ub->usage            = desc_ub->usage;
+      shader_ub->mapped_range_ptr = ptr;
     }
+
+    // for (int i = 0; i < GFX_MAX_UNIFORMBLOCK_BINDSLOTS; i++) {
+    //   if (desc->uniform_blocks[i].stage == GFX_SHADERSTAGE_INVALID)
+    //     continue;
+    //
+    //   const gfx_uniform_block *desc_ub  = &desc->uniform_blocks[i];
+    //   gfx_gl_uniform_block_t *shader_ub = &shader->gl_uniform_blocks[i];
+    //   shader_ub->num_uniforms           = 0;
+    //
+    //   uint32_t uniform_offset = 0;
+    //   for (int j = 0; j < GFX_MAX_UNIFORMBLOCK_MEMBERS; j++) {
+    //     const gfx_glsl_uniform *desc_uf = &desc_ub->glsl_uniforms[j];
+    //     gfx_gl_uniform_t *shader_uf     = &shader_ub->uniforms[j];
+    //
+    //     if (desc->uniform_blocks[i].glsl_uniforms[j].format ==
+    //         GFX_UNIFORM_FORMAT_INVALID) {
+    //       shader_uf->gl_loc = -1;
+    //       shader_uf->count  = 0;
+    //       shader_uf->offset = 0;
+    //       shader_uf->format = GFX_UNIFORM_FORMAT_INVALID;
+    //       continue;
+    //     }
+    //
+    //     GLint gl_loc = glGetUniformLocation(gl_prog, desc_uf->glsl_name);
+    //     _GFX_CHECK_GL_ERROR();
+    //
+    //     // gl_loc -1 can mean that the uniform exists in the shader buf is
+    //     not
+    //     // used, which is fine
+    //
+    //     const int count =
+    //       1; // TODO: Assuming that there are no array types for now
+    //     uint32_t u_alignment = _gfx_uniform_alignment(desc_uf->format,
+    //     count); uniform_offset       = _gfx_align_u32(uniform_offset,
+    //     u_alignment);
+    //
+    //     shader_uf->gl_loc = gl_loc;
+    //     shader_uf->format = desc_uf->format;
+    //     shader_uf->count  = (uint16_t)count;
+    //     shader_uf->offset = (uint16_t)uniform_offset;
+    //
+    //     uniform_offset += _gfx_uniform_size(desc_uf->format, count);
+    //     shader_ub->num_uniforms++;
+    //   }
+    // }
 
     // Resolve shader storages
     for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
@@ -1971,29 +2016,32 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         shader->gl_shader_storages[i].gl_bindslot = -1;
         shader->gl_shader_storages[i].access      = GFX_READ_ONLY;
         continue;
+      }
 
-      const gfx_shader_storage *ss = &desc->shader_storages[i];
+      const gfx_shader_storage *ss = &desc->storage_buffers[i];
+
+      // GFX_ASSERT(ss->glsl_name != NULL);
 
       // Get the block index
-      GLuint blockIndex = glGetProgramResourceIndex(
-        gl_prog, GL_SHADER_STORAGE_BLOCK, ss->glsl_name);
+      // GLuint blockIndex = glGetProgramResourceIndex(
+      //   gl_prog, GL_SHADER_STORAGE_BLOCK, ss->glsl_name);
 
       // Query its binding point
-      GLint binding;
-      GLenum prop = GL_BUFFER_BINDING;
-      glGetProgramResourceiv(gl_prog, GL_SHADER_STORAGE_BLOCK, blockIndex, 1,
-        &prop, 1, NULL, &binding);
+      // GLint binding;
+      // GLenum prop = GL_BUFFER_BINDING;
+      // glGetProgramResourceiv(gl_prog, GL_SHADER_STORAGE_BLOCK, blockIndex, 1,
+      // &prop, 1, NULL, &binding);
 
       // Or set/override the binding point
       // glShaderStorageBlockBinding(gl_prog, blockIndex, newBindingPoint);
 
-      if (binding == -1) {
-        // Unused but declard
-        continue;
-      }
+      // if (binding == -1) {
+      //   // Unused but declard
+      //   continue;
+      // }
 
-      shader->gl_shader_storages[i].gl_bindslot = binding;
-      shader->gl_shader_storages[i].usage       = ss->usage;
+      // shader->gl_shader_storages[i].gl_bindslot = binding;
+      shader->gl_shader_storages[i].access = ss->access;
     }
 
     GLint gl_max_image_units = 0;
@@ -2008,8 +2056,7 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       if (desc->images[i].stage == GFX_STAGE_INVALID)
         continue;
 
-      GLint gl_loc =
-        glGetUniformLocation(gl_prog, desc->shader_images[i].glsl_name);
+      GLint gl_loc = glGetUniformLocation(gl_prog, desc->images[i].glsl_name);
       _GFX_CHECK_GL_ERROR();
 
       // gl_loc -1 can mean that the uniform exists in the shader
@@ -2234,6 +2281,8 @@ void gfx_begin_pass(const gfx_pass *pass) {
   (void)pass;
   #if defined(GFX_OPENGL_CORE)
 
+  _GFX_CHECK_GL_ERROR();
+
   if (pass->is_compute) {
     // Early out for compute passes
     return;
@@ -2266,11 +2315,6 @@ void gfx_begin_pass(const gfx_pass *pass) {
   // _GFX_CHECK_GL_ERROR();
 
   if (is_offscreen) {
-    // Tells OpenGL to automatically convert linear shader output to sRGB when
-    // writing to an sRGB framebuffer
-    glEnable(GL_FRAMEBUFFER_SRGB);
-    _GFX_CHECK_GL_ERROR();
-
     // Bind global offscreen framebuffer
     glBindFramebuffer(GL_FRAMEBUFFER, _gfx.gl_framebuffer);
     _GFX_CHECK_GL_ERROR();
@@ -2297,6 +2341,7 @@ void gfx_begin_pass(const gfx_pass *pass) {
         // }
         _gfx_gl_attach_texture(img, gl_att);
       } else {
+
         // Detach unused attachments
         // glFramebufferRenderbuffer(GL_FRAMEBUFFER, gl_att, GL_RENDERBUFFER,
         // 0); _GFX_CHECK_GL_ERROR();
@@ -2363,9 +2408,6 @@ void gfx_begin_pass(const gfx_pass *pass) {
     }
 
   } else {
-    glDisable(GL_FRAMEBUFFER_SRGB);
-    _GFX_CHECK_GL_ERROR();
-
     // Swapchain pass
     glBindFramebuffer(GL_FRAMEBUFFER, pass->swapchain.opengl.framebuffer);
     _GFX_CHECK_GL_ERROR();
@@ -2403,6 +2445,8 @@ void gfx_begin_pass(const gfx_pass *pass) {
     _GFX_CHECK_GL_ERROR();
   }
 
+  _GFX_CHECK_GL_ERROR();
+
   #elif defined(GFX_VULKAN)
       // TODO
   #endif
@@ -2413,7 +2457,7 @@ void gfx_end_pass(const gfx_pass *pass) {
 
   #ifdef GFX_OPENGL_CORE
 
-  _GFX_CHECK_GL_ERROR(); // Debug for missing _GFX_CHECK_GL_ERROR() calls
+  _GFX_CHECK_GL_ERROR();
 
   // Resolve multipass render targets
   bool fb_read_bound = false;
@@ -2461,6 +2505,8 @@ void gfx_end_pass(const gfx_pass *pass) {
     fb_draw_bound = true;
   }
   (void)fb_draw_bound;
+
+  _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -2524,6 +2570,8 @@ GLenum _gfx_gl_blend_op(gfx_blend_operation op) {
 void gfx_use_pipeline(const gfx_pipeline *pip) {
   (void)pip;
   #if defined(GFX_OPENGL_CORE)
+
+  _GFX_CHECK_GL_ERROR();
 
   // TODO:
   // glDepthFunc
@@ -2598,10 +2646,13 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
 
     if (pipeline->polygon_offset) {
       glEnable(GL_POLYGON_OFFSET_FILL);
+      _GFX_CHECK_GL_ERROR();
       glPolygonOffset(
         pipeline->polygon_offset_factor, pipeline->polygon_offset_units);
+      _GFX_CHECK_GL_ERROR();
     } else {
       glDisable(GL_POLYGON_OFFSET_FILL);
+      _GFX_CHECK_GL_ERROR();
     }
 
     // TODO: Implement depth bias etc.
@@ -2684,14 +2735,18 @@ void gfx_use_pipeline(const gfx_pipeline *pip) {
     for (int i = 0; i < GFX_MAX_VERTEX_ATTRIBUTES; i++) {
       if (shader->gl_attributes[i].format == GFX_VERTEX_FORMAT_INVALID) {
         glDisableVertexAttribArray(i);
+        _GFX_CHECK_GL_ERROR();
       } else {
         glEnableVertexAttribArray(i);
+        _GFX_CHECK_GL_ERROR();
       }
-      _GFX_CHECK_GL_ERROR();
     }
   }
 
   _gfx.pipeline = pip;
+
+  _GFX_CHECK_GL_ERROR();
+
   #elif defined(GFX_VULKAN)
   // TODO
 
@@ -2703,6 +2758,9 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   (void)binds;
 
   #if defined(GFX_OPENGL_CORE)
+
+  _GFX_CHECK_GL_ERROR();
+
   _gfx.bindings = binds;
 
   GFX_ASSERT(_gfx.pipeline);
@@ -2850,6 +2908,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     // Check texture has storage allocated
     GLint tex_width;
     glBindTexture(GL_TEXTURE_2D, texture);
+    _GFX_CHECK_GL_ERROR();
     glGetTexLevelParameteriv(
       GL_TEXTURE_2D, mip_level, GL_TEXTURE_WIDTH, &tex_width);
     GFX_ASSERT(tex_width > 0);
@@ -2860,9 +2919,9 @@ void gfx_use_bindings(const gfx_bindings *binds) {
   }
 
   for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
-    if (shader->gl_shader_storages[i].gl_bindslot == -1) {
-      continue;
-    }
+    // if (shader->gl_shader_storages[i].gl_bindslot == -1) {
+    //   continue;
+    // }
 
     gfx_buffer ssbo_handle = binds->storage_buffers[i];
     if (ssbo_handle.id == GFX_INVALID_ID)
@@ -2873,6 +2932,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     GLuint gl_buf = buf->gl_buf;
 
     // TODO: Implement buffer offsets: "glBindBufferRange"
+
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, gl_buf);
     _GFX_CHECK_GL_ERROR();
   }
@@ -2927,7 +2987,7 @@ void gfx_use_bindings(const gfx_bindings *binds) {
     }
   }
 
-      // TODO: Implement memory barriers
+  _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -2942,12 +3002,12 @@ void gfx_use_uniforms(
 
   #if defined(GFX_OPENGL_CORE)
 
-  // Pipeline must be bound when calling gfx_use_bindings
+  _GFX_CHECK_GL_ERROR();
+
   GFX_ASSERT(_gfx.pipeline);
   _gfx_pipeline_t *pipeline =
     (_gfx_pipeline_t *)_gfx_pool_ptr(&_gfx.pool_pipelines, _gfx.pipeline->id);
 
-  // Shader must exist to use shader uniforms
   GFX_ASSERT(pipeline->shader.id != GFX_INVALID_ID);
   _gfx_shader_t *shader =
     (_gfx_shader_t *)_gfx_pool_ptr(&_gfx.pool_shaders, pipeline->shader.id);
@@ -2955,63 +3015,84 @@ void gfx_use_uniforms(
   const gfx_gl_uniform_block_t *ub =
     &shader->gl_uniform_blocks[uniform_block_slot];
 
-  GFX_ASSERT(ub->uniforms >= 0);
+  GFX_ASSERT(ub->bind_slot != -1);
+  GFX_ASSERT(ub->gl_ubo != 0);
 
-  for (int i = 0; i < ub->num_uniforms; i++) {
-    if (ub->uniforms[i].format == GFX_UNIFORM_FORMAT_INVALID)
-      continue;
-
-    if (ub->uniforms[i].gl_loc < 0) {
-      // gl_loc -1 can mean that the uniform exists in the shader buf is not
-      // used, which is fine
-
-      continue;
-    }
-
-    const gfx_gl_uniform_t *uf = &ub->uniforms[i];
-    const GLint gl_loc         = uf->gl_loc;
-
-    // Number of elements that are to be modified
-    const GLsizei gl_count = uf->count;
-
-    GLfloat *gl_float_value = (GLfloat *)(((uint8_t *)data) + uf->offset);
-    GLint *gl_int_value     = (GLint *)(((uint8_t *)data) + uf->offset);
-
-    switch (uf->format) {
-    case GFX_UNIFORM_FORMAT_INVALID:
-      break;
-    case GFX_UNIFORM_FORMAT_FLOAT:
-      glUniform1fv(gl_loc, gl_count, gl_float_value);
-      break;
-    case GFX_UNIFORM_FORMAT_FLOAT2:
-      glUniform2fv(gl_loc, gl_count, gl_float_value);
-      break;
-    case GFX_UNIFORM_FORMAT_FLOAT3:
-      glUniform3fv(gl_loc, gl_count, gl_float_value);
-      break;
-    case GFX_UNIFORM_FORMAT_FLOAT4:
-      glUniform4fv(gl_loc, gl_count, gl_float_value);
-      break;
-    case GFX_UNIFORM_FORMAT_INT:
-      glUniform1iv(gl_loc, gl_count, gl_int_value);
-      break;
-    case GFX_UNIFORM_FORMAT_INT2:
-      glUniform2iv(gl_loc, gl_count, gl_int_value);
-      break;
-    case GFX_UNIFORM_FORMAT_INT3:
-      glUniform3iv(gl_loc, gl_count, gl_int_value);
-      break;
-    case GFX_UNIFORM_FORMAT_INT4:
-      glUniform4iv(gl_loc, gl_count, gl_int_value);
-      break;
-    case GFX_UNIFORM_FORMAT_MAT4:
-      glUniformMatrix4fv(gl_loc, gl_count, GL_FALSE, gl_float_value);
-      break;
-    default:
-      _GFX_LOG_ERR("UNDEFINED UNIFORM FORMAT");
-      break;
-    }
+  switch (ub->usage) {
+  case GFX_USAGE_STATIC:
+    glBindBufferBase(GL_UNIFORM_BUFFER, ub->bind_slot, ub->gl_ubo);
+    _GFX_CHECK_GL_ERROR();
+    GLintptr offset = 0;
+    glNamedBufferSubData(ub->gl_ubo, offset, size, data);
+    _GFX_CHECK_GL_ERROR();
+    break;
+  case GFX_USAGE_DYNAMIC:
+  case GFX_USAGE_STREAM:
+    memcpy(ub->mapped_range_ptr, data, size);
+    break;
   }
+
+  // GFX_ASSERT(ub->uniforms >= 0);
+
+  // for (int i = 0; i < ub->num_uniforms; i++) {
+  //   if (ub->uniforms[i].format == GFX_UNIFORM_FORMAT_INVALID)
+  //     continue;
+  //
+  //   if (ub->uniforms[i].gl_loc < 0) {
+  //     // gl_loc -1 can mean that the uniform exists in the shader buf is
+  //     not
+  //     // used, which is fine
+  //
+  //     continue;
+  //   }
+  //
+  //   const gfx_gl_uniform_t *uf = &ub->uniforms[i];
+  //   const GLint gl_loc         = uf->gl_loc;
+  //
+  //   // Number of elements that are to be modified
+  //   const GLsizei gl_count = uf->count;
+  //
+  //   GLfloat *gl_float_value = (GLfloat *)(((uint8_t *)data) +
+  //   uf->offset); GLint *gl_int_value     = (GLint *)(((uint8_t *)data) +
+  //   uf->offset);
+  //
+  //   switch (uf->format) {
+  //   case GFX_UNIFORM_FORMAT_INVALID:
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_FLOAT:
+  //     glUniform1fv(gl_loc, gl_count, gl_float_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_FLOAT2:
+  //     glUniform2fv(gl_loc, gl_count, gl_float_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_FLOAT3:
+  //     glUniform3fv(gl_loc, gl_count, gl_float_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_FLOAT4:
+  //     glUniform4fv(gl_loc, gl_count, gl_float_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_INT:
+  //     glUniform1iv(gl_loc, gl_count, gl_int_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_INT2:
+  //     glUniform2iv(gl_loc, gl_count, gl_int_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_INT3:
+  //     glUniform3iv(gl_loc, gl_count, gl_int_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_INT4:
+  //     glUniform4iv(gl_loc, gl_count, gl_int_value);
+  //     break;
+  //   case GFX_UNIFORM_FORMAT_MAT4:
+  //     glUniformMatrix4fv(gl_loc, gl_count, GL_FALSE, gl_float_value);
+  //     break;
+  //   default:
+  //     _GFX_LOG_ERR("UNDEFINED UNIFORM FORMAT");
+  //     break;
+  //   }
+  // }
+
+  _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
       // TODO
@@ -3037,6 +3118,7 @@ void gfx_dispatch(int num_groups_x, int num_groups_y, int num_groups_z) {
 
   glDispatchCompute(
     (GLuint)num_groups_x, (GLuint)num_groups_y, (GLuint)num_groups_z);
+  _GFX_CHECK_GL_ERROR();
 
   if (_gfx.bindings) {
     // GLbitfield barriers = 0;
@@ -3058,9 +3140,6 @@ void gfx_dispatch(int num_groups_x, int num_groups_y, int num_groups_z) {
           &_gfx.pool_views, _gfx.bindings->views[i].id);
         GFX_ASSERT(view);
         GFX_ASSERT(view->view_type != GFX_INVALID_ID);
-
-        // TODO: storage buffers should use views
-        // GFX_VIEWTYPE_STORAGEBUFFER:
 
         switch (view->view_type) {
         case GFX_VIEWTYPE_STORAGEIMAGE:
@@ -3086,6 +3165,8 @@ void gfx_dispatch(int num_groups_x, int num_groups_y, int num_groups_z) {
     // if (barriers != 0) {
     //   glMemoryBarrier(barriers);
     // }
+
+    _GFX_CHECK_GL_ERROR();
   }
 
   #elif defined(GFX_VULKAN)
@@ -3106,6 +3187,9 @@ void gfx_draw(
   (void)pipeline;
 
   #if defined(GFX_OPENGL_CORE)
+
+  _GFX_CHECK_GL_ERROR();
+
       // https://wikis.khronos.org/opengl/Vertex_Rendering
       // TODO: Primitive Restart
 
@@ -3154,6 +3238,8 @@ void gfx_draw(
       _GFX_CHECK_GL_ERROR();
     }
   }
+
+  _GFX_CHECK_GL_ERROR();
 
   #elif defined(GFX_VULKAN)
       // TODO
