@@ -3025,6 +3025,16 @@ void gfx_dispatch(int num_groups_x, int num_groups_y, int num_groups_z) {
 
   #if defined(GFX_OPENGL_CORE)
 
+  _GFX_CHECK_GL_ERROR();
+
+  if (num_groups_x == 0 || num_groups_y == 0 || num_groups_z == 0) {
+    // Skip frame
+    // This can happen if working on Window dimensions and a fullscreen window
+    // loses focus, which results to width and height of 0 (beign the
+    // num_groups_x and y)
+    return;
+  }
+
   glDispatchCompute(
     (GLuint)num_groups_x, (GLuint)num_groups_y, (GLuint)num_groups_z);
 
