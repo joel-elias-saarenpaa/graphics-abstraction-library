@@ -317,7 +317,7 @@ void main() {
       },
       // clang-format on 
 
-    .shader_storages = {
+    .storage_buffers = {
       [0] = 
         {
           .stage = GFX_SHADERSTAGE_COMPUTE,
@@ -393,12 +393,12 @@ void main() {
         [0] =
           {
             .glsl_name    = "tex",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot = 0,
             .sampler_slot = 0,
           },
       },
-    .shader_storages = {
+    .storage_buffers = {
       [0] = 
         {
           .stage = GFX_SHADERSTAGE_COMPUTE,

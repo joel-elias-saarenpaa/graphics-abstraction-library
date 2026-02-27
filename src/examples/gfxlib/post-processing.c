@@ -176,7 +176,7 @@ int main(void) {
         [0] =
           {
             .glsl_name    = "grid_tex",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 0,
             .sampler_slot = 0,
           },
@@ -267,7 +267,7 @@ int main(void) {
         [0] =
           {
             .glsl_name    = "color_tex",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 0,
             .sampler_slot = 0,
           },

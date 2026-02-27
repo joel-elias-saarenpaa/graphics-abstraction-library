@@ -289,10 +289,10 @@ typedef enum _gfx_index_format {
 } gfx_index_format;
 
 typedef enum _gfx_shader_stage {
-  GFX_SHADERSTAGE_INVALID,
-  GFX_SHADERSTAGE_VERTEX,
-  GFX_SHADERSTAGE_FRAGMENT,
-  GFX_SHADERSTAGE_COMPUTE,
+  GFX_STAGE_INVALID,
+  GFX_STAGE_VERTEX,
+  GFX_STAGE_FRAGMENT,
+  GFX_STAGE_COMPUTE,
 } gfx_shader_stage;
 
 typedef struct _gfx_texture_sampler {
@@ -1894,7 +1894,7 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
       shader->view_slots[i]       = -1;
       shader->sampler_slots[i]    = -1;
 
-      if (desc->texture_samplers[i].stage == GFX_SHADERSTAGE_INVALID) {
+      if (desc->texture_samplers[i].stage == GFX_STAGE_INVALID) {
         continue;
       }
 
@@ -1942,8 +1942,12 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
         GLint gl_loc = glGetUniformLocation(gl_prog, desc_uf->glsl_name);
         _GFX_CHECK_GL_ERROR();
 
-        // gl_loc -1 can mean that the uniform exists in the shader buf is not
-        // used, which is fine
+      if (desc->uniform_blocks[i].stage == GFX_STAGE_INVALID) {
+        shader_ub->bind_slot = -1;
+        shader_ub->gl_ubo    = 0;
+        shader_ub->usage     = GFX_USAGE_STATIC;
+        continue;
+      }
 
         const int count =
           1; // TODO: Assuming that there are no array types for now
@@ -1962,12 +1966,10 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
 
     // Resolve shader storages
     for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
-      shader->gl_shader_storages[i]             = (gfx_gl_shader_storage_t){0};
-      shader->gl_shader_storages[i].gl_bindslot = -1;
-      shader->gl_shader_storages[i].usage       = GFX_READ_ONLY;
-    }
-    for (int i = 0; i < GFX_MAX_STORAGEBUFFER_BINDSLOTS; i++) {
-      if (desc->shader_storages[i].stage == GFX_SHADERSTAGE_INVALID)
+      if (desc->storage_buffers[i].stage == GFX_STAGE_INVALID) {
+        shader->gl_shader_storages[i] = (gfx_gl_shader_storage_t){0};
+        shader->gl_shader_storages[i].gl_bindslot = -1;
+        shader->gl_shader_storages[i].access      = GFX_READ_ONLY;
         continue;
 
       const gfx_shader_storage *ss = &desc->shader_storages[i];
@@ -2003,7 +2005,7 @@ gfx_shader gfx_make_shader(const gfx_shader_desc *desc) {
     for (int i = 0; i < GFX_MAX_SHADER_IMAGES; i++) {
       shader->gl_image_slots[i] = -1;
 
-      if (desc->shader_images[i].stage == GFX_SHADERSTAGE_INVALID)
+      if (desc->images[i].stage == GFX_STAGE_INVALID)
         continue;
 
       GLint gl_loc =

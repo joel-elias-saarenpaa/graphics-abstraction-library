@@ -961,7 +961,7 @@ int main(void) {
   gfx_model_t gfx_model = make_gfx_model(model);
 
   // BVH
-  int max_depth      = 100;
+  int max_depth      = 15;
   int num_tris       = model->num_indices / 3;
   vertex_t *tri_soup = malloc(sizeof(vertex_t) * num_tris * 3);
   for (int i = 0; i < (int)model->num_indices; i++) {
@@ -1003,8 +1003,10 @@ int main(void) {
     .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
             "layout (location = 1) in vec3 v_normal;\n"
-            "uniform mat4 view;\n"
-            "uniform mat4 proj;\n"
+            "layout(std140, binding = 0) uniform camera_uniforms {\n"
+            "   mat4 view;\n"
+            "   mat4 proj;\n"
+            "};\n"
             "out vec3 pos;\n"
             "out vec3 normal;\n"
             "void main()\n"
@@ -1052,13 +1054,8 @@ int main(void) {
       },
     .uniform_blocks[0] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(cam_uniforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
   });
 
@@ -1090,16 +1087,20 @@ int main(void) {
       "#version 460 core\n"
       "layout (location = 0) in vec3 v_pos;\n"
       "layout (location = 1) in vec3 v_normal;\n"
-      "uniform mat4 view;\n"
-      "uniform mat4 proj;\n"
+      "layout(std140, binding = 0) uniform camera_uniforms {\n"
+      "   mat4 view;\n"
+      "   mat4 proj;\n"
+      "};\n"
       "void main()\n"
       "{\n"
       "   gl_Position = proj * view * vec4(v_pos.x, v_pos.y,v_pos.z, 1.0);\n"
       "}\0",
     .frag = "#version 460 core\n"
-            "uniform int depth;\n"
-            "uniform int max_depth;\n"
-            "uniform int num_tris;\n"
+            "layout(std140, binding = 1) uniform vert_uniforms {\n"
+            "   int depth;\n"
+            "   int max_depth;\n"
+            "   int num_tris;\n"
+            "};\n"
             "out vec4 FragColor;\n"
             "void main()\n"
             "{\n"
@@ -1122,24 +1123,13 @@ int main(void) {
       },
     .uniform_blocks[0] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(bvh_visualization_vert_unforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
     .uniform_blocks[1] =
       {
-        .stage = GFX_SHADERSTAGE_FRAGMENT,
+        .stage = GFX_STAGE_FRAGMENT,
         .size  = sizeof(bvh_visualization_frag_unforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "depth", .format = GFX_UNIFORM_FORMAT_INT},
-            [1] = {.glsl_name = "max_depth", .format = GFX_UNIFORM_FORMAT_INT},
-            [2] = {.glsl_name = "num_tris", .format = GFX_UNIFORM_FORMAT_INT},
-          },
       },
   });
   gfx_pipeline bvh_visualization_pipeline =
@@ -1181,8 +1171,10 @@ int main(void) {
       "#version 460 core\n"
       "layout (location = 0) in vec3 v_pos;\n"
       "layout (location = 1) in vec3 v_normal;\n"
-      "uniform mat4 view;\n"
-      "uniform mat4 proj;\n"
+      "layout(std140, binding = 0) uniform camera_uniforms {\n"
+      "   mat4 view;\n"
+      "   mat4 proj;\n"
+      "};\n"
       "void main()\n"
       "{\n"
       "   gl_Position = proj * view * vec4(v_pos.x, v_pos.y, v_pos.z, 1.0);\n"
@@ -1208,13 +1200,8 @@ int main(void) {
       },
     .uniform_blocks[0] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(cam_uniforms_t),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
   });
 
