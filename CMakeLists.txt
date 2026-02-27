@@ -132,10 +132,10 @@ set(GFX_EXAMPLES_PATH ${CMAKE_SOURCE_DIR}/src/examples/gfxlib)
 #  ▀███▀  ██████ ██      ▀██▀██▀                        
 
 # Basic GLFW Window App
-add_executable(glfw_ex_basic_app
+add_executable(glfw_basic_app
     ${GLFW_EXAMPLES_PATH}/basic_app.c
 )
-target_link_libraries(glfw_ex_basic_app
+target_link_libraries(glfw_basic_app
   PRIVATE glfw
   PRIVATE glad
 )
