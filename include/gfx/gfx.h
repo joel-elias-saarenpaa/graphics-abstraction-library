@@ -20,9 +20,9 @@
     } while (0)
 #endif
 
-//#define GFX_IMPL
-//#define GFX_DEBUG
-//#define GFX_OPENGL_CORE
+#define GFX_IMPL
+#define GFX_DEBUG
+#define GFX_OPENGL_CORE
 
 #include <string.h>  // logging the filename
 #include <stddef.h>  // size_t
@@ -1380,7 +1380,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
     // MSAA works only for array textures, not 3D textures
 
-    if (desc->data && is_msaa) {
+    if (is_msaa) {
       GFX_ASSERT(desc->sample_count > 1);
       GLboolean fixedsamplelocations = GL_TRUE;
       switch (desc->image_type) {
