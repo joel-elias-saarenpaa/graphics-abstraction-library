@@ -1333,7 +1333,8 @@ gfx_buffer gfx_make_buf(const gfx_buffer_desc *desc) {
 // GFX Images
 
 gfx_image gfx_make_image(const gfx_image_desc *desc) {
-  (void)desc;
+  GFX_ASSERT(desc);
+
   uint32_t id = _gfx_pool_alloc(&_gfx.pool_images);
   if (id != GFX_INVALID_ID) {
 
@@ -1379,7 +1380,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
 
     // MSAA works only for array textures, not 3D textures
 
-    if (is_msaa) {
+    if (desc->data && is_msaa) {
       GFX_ASSERT(desc->sample_count > 1);
       GLboolean fixedsamplelocations = GL_TRUE;
       switch (desc->image_type) {
@@ -1422,7 +1423,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       }
     }
 
-    if (!is_msaa) {
+    if (desc->data && !is_msaa) {
       switch (desc->image_type) {
       case GFX_IMAGETYPE_2D: {
         glTexSubImage2D(
@@ -1452,6 +1453,7 @@ gfx_image gfx_make_image(const gfx_image_desc *desc) {
       }
 
       glGenerateMipmap(target);
+      _GFX_CHECK_GL_ERROR();
     }
 
     glBindTexture(target, 0);
