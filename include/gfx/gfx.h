@@ -20,9 +20,9 @@
     } while (0)
 #endif
 
-#define GFX_IMPL
-#define GFX_DEBUG
-#define GFX_OPENGL_CORE
+//#define GFX_IMPL
+//#define GFX_DEBUG
+//#define GFX_OPENGL_CORE
 
 #include <string.h>  // logging the filename
 #include <stddef.h>  // size_t

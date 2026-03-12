@@ -224,11 +224,13 @@ int main(void) {
 
 layout (local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
-uniform float time;
-uniform float dt;
-uniform int num_particles;
-uniform float gravity;      // e.g., 9.8
-uniform float reset_y;      // y threshold to reset
+layout (std140, binding = 0) uniform particle_uniforms {
+  float time;
+  float dt;
+  int num_particles;
+  float gravity;      // e.g., 9.8
+  float reset_y;      // y threshold to reset
+};
 
 struct particle_t {
   vec4 pos;
@@ -300,30 +302,17 @@ void main() {
 }
 
 )",
-    .uniform_blocks[0] =
+    .uniform_blocks =
       {
-        // clang-format off
-        .stage = GFX_SHADERSTAGE_COMPUTE,
-        .size  = sizeof(particle_compute_params_t),
-        .glsl_uniforms =
+        [0] =
           {
-            [0] = {.glsl_name = "time",          .format = GFX_UNIFORM_FORMAT_FLOAT},
-            [1] = {.glsl_name = "dt",            .format = GFX_UNIFORM_FORMAT_FLOAT},
-            [2] = {.glsl_name = "num_particles", .format = GFX_UNIFORM_FORMAT_INT},
-            [3] = {.glsl_name = "gravity",       .format = GFX_UNIFORM_FORMAT_FLOAT},
-            [4] = {.glsl_name = "reset_y",       .format = GFX_UNIFORM_FORMAT_FLOAT},
-
+            .stage = GFX_STAGE_COMPUTE,
+            .size  = sizeof(particle_compute_params_t),
           },
       },
-      // clang-format on 
-
-    .storage_buffers = {
-      [0] = 
-        {
-          .stage = GFX_SHADERSTAGE_COMPUTE,
-          .usage = GFX_READ_WRITE,
-          .glsl_name = "particles_ssbo",
-        },
+    .storage_buffers =
+      {
+        [0] = {.stage = GFX_STAGE_COMPUTE, .access = GFX_READ_WRITE},
       },
   });
 
@@ -333,7 +322,6 @@ void main() {
       .shader     = particle_compute_shader,
     });
 
-  
   gfx_shader geometry_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = R"(
 #version 460 core
@@ -394,50 +382,43 @@ void main() {
           {
             .glsl_name    = "tex",
             .stage        = GFX_STAGE_FRAGMENT,
-            .view_slot = 0,
+            .view_slot    = 0,
             .sampler_slot = 0,
           },
       },
-    .storage_buffers = {
-      [0] = 
-        {
-          .stage = GFX_SHADERSTAGE_COMPUTE,
-          .usage = GFX_READ_WRITE,
-          .glsl_name = "particles_ssbo",
-        },
-      [1] = 
-        {
-          .stage = GFX_SHADERSTAGE_COMPUTE,
-          .usage = GFX_READ_ONLY,
-          .glsl_name = "camera_ssbo",
-        },
+    .storage_buffers =
+      {
+        [0] = {.stage = GFX_STAGE_COMPUTE, .access = GFX_READ_WRITE},
+        [1] = {.stage = GFX_STAGE_COMPUTE, .access = GFX_READ_ONLY},
       },
   });
 
   gfx_pipeline geometry_pipeline = gfx_make_pipeline(&(gfx_pipeline_desc){
     .shader = geometry_shader,
-    .attributes = 
+    .attributes =
       {
         [0] = {.format = GFX_VERTEX_FORMAT_VEC3},
         [1] = {.format = GFX_VERTEX_FORMAT_VEC4},
         [2] = {.format = GFX_VERTEX_FORMAT_VEC2},
       },
     .primitive = GFX_PRIMITIVE_TRIANGLES,
-    .colors[0] = {
-      // How each color attachment stores its data in the framebuffer 
-      .pixel_format = GFX_PIXELFORMAT_RGBA8,
-      // Standard alpha blending
-      .blend = { 
-        .enabled = true,
-        .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
-        .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-        .op_rgb = GFX_BLEND_ADD,
-        .src_factor_alpha = GFX_BLEND_ONE,
-        .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
-        .op_alpha = GFX_BLEND_ADD,
+    .colors[0] =
+      {
+        // How each color attachment stores its data in the framebuffer
+        .pixel_format = GFX_PIXELFORMAT_RGBA8,
+        // Standard alpha blending
+        .blend =
+          {
+            .enabled          = true,
+            .src_factor_rgb   = GFX_BLEND_SRC_ALPHA,
+            .dst_factor_rgb   = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+            .op_rgb           = GFX_BLEND_ADD,
+            .src_factor_alpha = GFX_BLEND_ONE,
+            .dst_factor_alpha = GFX_BLEND_ONE_MINUS_SRC_ALPHA,
+            .op_alpha         = GFX_BLEND_ADD,
+          },
       },
-    },
-  }); 
+  });
 
   double t0 = get_time_seconds();
   while (!glfwWindowShouldClose(window)) {

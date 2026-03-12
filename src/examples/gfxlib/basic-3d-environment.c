@@ -722,9 +722,11 @@ int main(void) {
             "layout (location = 3) in vec3 v_bitangent;\n"
             "layout (location = 4) in vec2 v_tex0;\n"
             "layout (location = 5) in vec4 v_col0;\n"
-            "uniform mat4 view;\n"
-            "uniform mat4 proj;\n"
-            "uniform mat4 model;\n"
+            "layout (std140, binding = 0) uniform mvp_uniforms {\n"
+            "   mat4 view;\n"
+            "   mat4 proj;\n"
+            "   mat4 model;\n"
+            "};\n"
             "out mat3 tbn;\n"
             "out vec2 texcoord;\n"
             "out vec4 color;\n"
@@ -775,28 +777,22 @@ int main(void) {
       },
     .uniform_blocks[model_vertex_uniform_block_slot] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(model_vertex_uniforms),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [2] = {.glsl_name = "model", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
     .texture_samplers =
       {
         [0] =
           {
             .glsl_name    = "diffuse",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 0,
             .sampler_slot = 0,
           },
         [1] =
           {
             .glsl_name    = "normal",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 1,
             .sampler_slot = 0,
           },
@@ -811,9 +807,11 @@ int main(void) {
             "layout (location = 3) in vec3 v_bitangent;\n"
             "layout (location = 4) in vec2 v_tex0;\n"
             "layout (location = 5) in vec4 v_col0;\n"
-            "uniform mat4 view;\n"
-            "uniform mat4 proj;\n"
-            "uniform mat4 model;\n"
+            "layout (std140, binding = 0) uniform mvp_uniforms {\n"
+            "   mat4 view;\n"
+            "   mat4 proj;\n"
+            "   mat4 model;\n"
+            "};\n"
             "out vec2 texcoord;\n"
             "out vec4 color;\n"
             "out vec3 normal;\n"
@@ -852,14 +850,8 @@ int main(void) {
       },
     .uniform_blocks[model_vertex_uniform_block_slot] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(model_vertex_uniforms),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "view", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [1] = {.glsl_name = "proj", .format = GFX_UNIFORM_FORMAT_MAT4},
-            [2] = {.glsl_name = "model", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
   });
 
@@ -977,7 +969,9 @@ int main(void) {
   gfx_shader skybox_shader = gfx_make_shader(&(gfx_shader_desc){
     .vert = "#version 460 core\n"
             "layout (location = 0) in vec3 v_pos;\n"
-            "uniform mat4 mvp;\n"
+            "layout (std140, binding = 0) uniform mvp_uniforms {\n"
+            "   mat4 mvp;\n"
+            "};\n"
             "out vec3 tex_coords;\n"
             "void main()\n"
             "{\n"
@@ -998,19 +992,15 @@ int main(void) {
       },
     .uniform_blocks[skybox_vertex_uniform_block_slot] =
       {
-        .stage = GFX_SHADERSTAGE_VERTEX,
+        .stage = GFX_STAGE_VERTEX,
         .size  = sizeof(skybox_vertex_uniforms),
-        .glsl_uniforms =
-          {
-            [0] = {.glsl_name = "mvp", .format = GFX_UNIFORM_FORMAT_MAT4},
-          },
       },
     .texture_samplers =
       {
         [0] =
           {
             .glsl_name    = "skybox",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 0,
             .sampler_slot = 0,
           },
@@ -1210,7 +1200,7 @@ int main(void) {
         [0] =
           {
             .glsl_name    = "color_tex",
-            .stage        = GFX_SHADERSTAGE_FRAGMENT,
+            .stage        = GFX_STAGE_FRAGMENT,
             .view_slot    = 0,
             .sampler_slot = 0,
           },

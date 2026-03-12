@@ -1307,10 +1307,10 @@ int main(void) {
 
   // model_t *model = assimp_import_model("assets/teapot/teapot.fbx");
 
-  model_t *model = assimp_import_model("assets/cornell_box/cornell_box.fbx");
+  // model_t *model = assimp_import_model("assets/cornell_box/cornell_box.fbx");
 
-  // model_t *model =
-  //   assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
+  model_t *model =
+    assimp_import_model("assets/stanford_dragon/stanford_dragon.fbx");
   // model_t *model = assimp_import_model("assets/sponza/sponza.gltf");
 
   // gfx_model_t gfx_model = make_gfx_model(model);
