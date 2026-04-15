@@ -7,6 +7,19 @@
   },
   "configurePresets": [
     {
+      "name": "debug-asan-ninja-clang",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/Debug",
+      "cacheVariables": {
+      "CMAKE_EXPORT_COMPILE_COMMANDS": "YES", 		
+      "CMAKE_BUILD_TYPE": "Debug",
+      "CMAKE_C_COMPILER": "clang",
+      "CMAKE_CXX_COMPILER": "clang++",
+      "CMAKE_C_FLAGS": "-g -mavx -O1 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter -fsanitize=address -fno-omit-frame-pointer -rdynamic",
+      "CMAKE_CXX_FLAGS": "-g -mavx -O0 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter"
+      }
+    },
+    {
       "name": "debug-ninja-clang",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/Debug",
@@ -86,7 +99,7 @@
       "name": "release-vs-2026",
       "configurePreset": "vs-release-18-2026"
     },
-	{
+	  {
       "name": "debug-vs-2022",
       "configurePreset": "vs-debug-17-2022"
     },

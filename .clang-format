@@ -5,7 +5,7 @@ BasedOnStyle: LLVM
 IndentWidth: 2
 TabWidth: 2
 UseTab: Never
-IndentPPDirectives: BeforeHash
+# IndentPPDirectives: BeforeHash
 ContinuationIndentWidth: 2
 AlignAfterOpenBracket: DontAlign
 
@@ -17,6 +17,7 @@ AllowShortIfStatementsOnASingleLine: false
 AllowShortBlocksOnASingleLine: false
 AllowShortFunctionsOnASingleLine: None
 AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
 
 # Alignments
 AlignConsecutiveAssignments: Consecutive

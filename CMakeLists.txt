@@ -13,14 +13,13 @@ project(graphics_library C)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# OpenGL
-find_package(OpenGL REQUIRED)
-
 # External libs
+find_package(OpenGL REQUIRED)
+find_package(Vulkan REQUIRED)
 add_subdirectory(ext)
 
 
-                                                                     
+
 
 
 #  █████  ███████ ███████ ███████ ████████ ███████ 
@@ -79,15 +78,19 @@ endif()
 # Cross-platform Graphics Library
 add_library(gfx INTERFACE 
 	${CMAKE_SOURCE_DIR}/include/gfx/gfx.h
+	${CMAKE_SOURCE_DIR}/include/gfx/gfx_glfw.h
 )
 target_include_directories(gfx INTERFACE 
 	${CMAKE_SOURCE_DIR}/include/gfx
 )
 target_link_libraries(gfx INTERFACE
 	OpenGL::GL
+  Vulkan::Vulkan
 	vecmath
 )
 
+target_compile_options(gfx INTERFACE -fsanitize=address)
+target_link_options(gfx INTERFACE -fsanitize=address)
 
 
 
