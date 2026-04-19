@@ -299,7 +299,7 @@ int main(void) {
     };
     gfx_begin_pass(&geometry_pass);
     gfx_use_pipeline(&geometry_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = quad_vertex_buffer,
       .views[0]      = grid_texture_view,
       .samplers[0]   = grid_texture_sampler,
@@ -316,7 +316,7 @@ int main(void) {
     };
     gfx_begin_pass(&post_processing_pass);
     gfx_use_pipeline(&post_processing_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = fullscreen_vertex_buffer,
       .views[0]      = color_texture_view,
       .samplers[0]   = color_texture_sampler,

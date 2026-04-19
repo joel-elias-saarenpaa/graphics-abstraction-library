@@ -1379,7 +1379,7 @@ int main(void) {
     gfx_use_uniforms(skybox_vertex_uniform_block_slot, &skybox_vertex_uniforms,
       sizeof(skybox_vertex_uniforms));
 
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = skybox_vbuf,
       .index_buffer  = skybox_ibuf,
       .views[0]      = skybox_view,
@@ -1431,7 +1431,7 @@ int main(void) {
 
           bindings.samplers[0] = pbr_sampler;
         }
-        gfx_use_bindings(&bindings);
+        gfx_use_render_bindings(&bindings);
 
         gfx_draw(base_element, num_elements, num_instances);
       }
@@ -1448,7 +1448,7 @@ int main(void) {
     };
     gfx_begin_pass(&post_processing_pass);
     gfx_use_pipeline(&post_processing_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = fullscreen_vertex_buffer,
       .views[0]      = msaa_resolve_texture_view,
       .samplers[0]   = msaa_resolve_texture_sampler,

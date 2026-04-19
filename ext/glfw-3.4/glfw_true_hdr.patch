@@ -1,0 +1,111 @@
+From bda446768eacf07a4f49dee1b037561e7ebcb369 Mon Sep 17 00:00:00 2001
+From: Miro <miroslav@dataton.se>
+Date: Fri, 26 Mar 2021 12:15:02 +0100
+Subject: [PATCH] Added GLFW_FLOAT_PIXEL_TYPE window creation hint for WGL
+ inorder to create float16 pixel-format for HDR and WCG rendering in windows.
+
+---
+ include/GLFW/glfw3.h | 5 +++++
+ src/context.c        | 6 ++++++
+ src/internal.h       | 1 +
+ src/wgl_context.c    | 5 ++++-
+ src/wgl_context.h    | 1 +
+ src/window.c         | 3 +++
+ 6 files changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/include/GLFW/glfw3.h b/include/GLFW/glfw3.h
+index 7d9dee02..f9caa366 100644
+--- a/include/GLFW/glfw3.h
++++ b/include/GLFW/glfw3.h
+@@ -982,6 +982,11 @@ extern "C" {
+  *  Framebuffer double buffering [hint](@ref GLFW_DOUBLEBUFFER).
+  */
+ #define GLFW_DOUBLEBUFFER           0x00021010
++ /*! @brief Framebuffer pixel format float type hint.
++  *
++  *  Framebuffer pixel format float type [hint](@ref GLFW_FLOAT_PIXEL_TYPE).
++  */
++#define GLFW_FLOAT_PIXEL_TYPE       0x00021011
+ 
+ /*! @brief Context client API hint and attribute.
+  *
+diff --git a/src/context.c b/src/context.c
+index 48311e5f..b8bf5dce 100644
+--- a/src/context.c
++++ b/src/context.c
+@@ -202,6 +202,12 @@ const _GLFWfbconfig* _glfwChooseFBConfig(const _GLFWfbconfig* desired,
+             continue;
+         }
+ 
++        if (desired->floatPixelType != current->floatPixelType)
++        {
++            // Float pixel type is a hard constraint
++            continue;
++        }
++
+         // Count number of missing buffers
+         {
+             missing = 0;
+diff --git a/src/internal.h b/src/internal.h
+index f87c2f93..083228f4 100644
+--- a/src/internal.h
++++ b/src/internal.h
+@@ -335,6 +335,7 @@ struct _GLFWfbconfig
+     GLFWbool    sRGB;
+     GLFWbool    doublebuffer;
+     GLFWbool    transparent;
++    GLFWbool    floatPixelType;
+     uintptr_t   handle;
+ };
+ 
+diff --git a/src/wgl_context.c b/src/wgl_context.c
+index 4f9a6ffe..952a9343 100644
+--- a/src/wgl_context.c
++++ b/src/wgl_context.c
+@@ -159,7 +159,8 @@ static int choosePixelFormat(_GLFWwindow* window,
+                 continue;
+             }
+ 
+-            if (findAttribValue(WGL_PIXEL_TYPE_ARB) != WGL_TYPE_RGBA_ARB)
++            if (findAttribValue(WGL_PIXEL_TYPE_ARB) != WGL_TYPE_RGBA_ARB &&
++                findAttribValue(WGL_PIXEL_TYPE_ARB) != WGL_TYPE_RGBA_FLOAT_ARB)
+                 continue;
+ 
+             if (findAttribValue(WGL_ACCELERATION_ARB) == WGL_NO_ACCELERATION_ARB)
+@@ -184,6 +185,8 @@ static int choosePixelFormat(_GLFWwindow* window,
+                 u->stereo = GLFW_TRUE;
+             if (findAttribValue(WGL_DOUBLE_BUFFER_ARB))
+                 u->doublebuffer = GLFW_TRUE;
++            if (findAttribValue(WGL_PIXEL_TYPE_ARB) == WGL_TYPE_RGBA_FLOAT_ARB)
++                u->floatPixelType = GLFW_TRUE;
+ 
+             if (_glfw.wgl.ARB_multisample)
+                 u->samples = findAttribValue(WGL_SAMPLES_ARB);
+diff --git a/src/wgl_context.h b/src/wgl_context.h
+index 2cf7e4e5..05e70cd8 100644
+--- a/src/wgl_context.h
++++ b/src/wgl_context.h
+@@ -30,6 +30,7 @@
+ #define WGL_DRAW_TO_WINDOW_ARB 0x2001
+ #define WGL_PIXEL_TYPE_ARB 0x2013
+ #define WGL_TYPE_RGBA_ARB 0x202b
++#define WGL_TYPE_RGBA_FLOAT_ARB 0x21A0
+ #define WGL_ACCELERATION_ARB 0x2003
+ #define WGL_NO_ACCELERATION_ARB 0x2025
+ #define WGL_RED_BITS_ARB 0x2015
+diff --git a/src/window.c b/src/window.c
+index d2196e2f..982472a9 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -343,6 +343,9 @@ GLFWAPI void glfwWindowHint(int hint, int value)
+         case GLFW_SRGB_CAPABLE:
+             _glfw.hints.framebuffer.sRGB = value ? GLFW_TRUE : GLFW_FALSE;
+             return;
++        case GLFW_FLOAT_PIXEL_TYPE:
++            _glfw.hints.framebuffer.floatPixelType = value ? GLFW_TRUE : GLFW_FALSE;
++            return;
+         case GLFW_RESIZABLE:
+             _glfw.hints.window.resizable = value ? GLFW_TRUE : GLFW_FALSE;
+             return;
+-- 
+2.31.1.windows.1

@@ -2595,7 +2595,7 @@ void main() {
     gfx_pass compute_pass = {.is_compute = true};
     gfx_begin_pass(&compute_pass);
     gfx_use_pipeline(&compute_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .views[0]           = accumulation_image_readwrite_view,
       .views[1]           = gbuffer_image_write_view,
       .views[2]           = color_image_write_view,
@@ -2670,7 +2670,7 @@ void main() {
     };
     gfx_begin_pass(&render_pass);
     gfx_use_pipeline(&post_processing_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = fullscreen_vertex_buffer,
       .views[0]      = color_texture_view,
       .samplers[0]   = color_texture_sampler,

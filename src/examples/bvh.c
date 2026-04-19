@@ -1298,7 +1298,7 @@ int main(void) {
       .view = cam_state.view,
     };
     gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = gfx_model.vbuf,
       .index_buffer  = gfx_model.ibuf,
     });
@@ -1308,7 +1308,7 @@ int main(void) {
     }
 
     gfx_use_pipeline(&bvh_visualization_pipeline);
-    gfx_use_bindings(&(gfx_bindings){
+    gfx_use_render_bindings(&(gfx_bindings){
       .vertex_buffer = bvh_aabb_vbuf,
     });
     bvh_visualization_vert_unforms_t bvh_vert_uniforms = {
@@ -1327,7 +1327,7 @@ int main(void) {
       // Draw current BVH triangles
       gfx_use_pipeline(&bvh_tris_visualization_pipeline);
       gfx_use_uniforms(0, &cam_uniforms, sizeof(cam_uniforms));
-      gfx_use_bindings(&(gfx_bindings){
+      gfx_use_render_bindings(&(gfx_bindings){
         .vertex_buffer = bvh_sorted_vbuf,
       });
 
