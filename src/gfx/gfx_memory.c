@@ -1,4 +1,5 @@
 #include "gfx_memory.h"
+#include "gfx_logging.h"
 
 void _gfx_mem_pool_init(
   _gfx_mem_pool_t *mp, size_t block_size, uint32_t total_chunks )
@@ -25,10 +26,19 @@ void _gfx_mem_pool_init(
   }
 }
 
-void _gfx_mem_pool_reset( _gfx_mem_pool_t *mp )
+void _gfx_mem_pool_reset(
+  _gfx_mem_pool_t *mp, void ( *destroy_element_func )( uint32_t id ) )
 {
   GFX_UNUSED( mp );
   GFX_ASSERT( mp );
+
+  for ( uint32_t i = 0; i < mp->size; i++ )
+  {
+    if ( mp->alive[i] )
+    {
+      destroy_element_func( i + 1 );
+    }
+  }
 
   mp->free_count = mp->size;
   for ( uint32_t i = 0; i < mp->size; i++ )
@@ -85,21 +95,40 @@ void _gfx_mem_pool_destroy( _gfx_mem_pool_t *mp )
   mp->free_count = 0;
 }
 
-void _gfx_mem_pool_foreach_alive(
-  _gfx_mem_pool_t *mp, void ( *func )( void *pool_ptr ) )
+// void _gfx_mem_pool_foreach_alive(
+//   _gfx_mem_pool_t *mp, void ( *func )( void *pool_ptr ) )
+// {
+//   GFX_ASSERT( mp );
+//   // uint32_t snapshot[GFX_POOL_MAX_CHUNKS];
+//   // uint32_t count = 0;
+//
+//   for ( uint32_t i = 0; i < mp->size; i++ )
+//   {
+//     if ( mp->alive[i] )
+//     {
+//       _GFX_LOG_DEBUG( "alive!" );
+//
+//       func( _gfx_pool_ptr( mp, i + 1 ) );
+//       // snapshot[count++] = i;
+//     }
+//   }
+//
+//   // for ( uint32_t j = 0; j < count; j++ )
+//   // {
+//   //   func( _gfx_pool_ptr( mp, snapshot[j] + 1 ) );
+//   // }
+// }
+
+int _gfx_mem_pool_get_num_alive( _gfx_mem_pool_t *mp )
 {
   GFX_ASSERT( mp );
-  uint32_t snapshot[GFX_POOL_MAX_CHUNKS];
   uint32_t count = 0;
 
   for ( uint32_t i = 0; i < mp->size; i++ )
   {
     if ( mp->alive[i] )
-      snapshot[count++] = i;
+      count++;
   }
 
-  for ( uint32_t j = 0; j < count; j++ )
-  {
-    func( _gfx_pool_ptr( mp, snapshot[j] + 1 ) );
-  }
+  return count;
 }

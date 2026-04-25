@@ -3,6 +3,7 @@
 
 #include "gfx_common.h"
 #include "gfx_memory.h"
+#include "platform/gfx_platform.h"
 
 extern _gfx_mem_pool_t *_GFX_POOL_BUFFERS;
 extern _gfx_mem_pool_t *_GFX_POOL_IMAGES;
@@ -10,9 +11,8 @@ extern _gfx_mem_pool_t *_GFX_POOL_VIEWS;
 extern _gfx_mem_pool_t *_GFX_POOL_SAMPLERS;
 extern _gfx_mem_pool_t *_GFX_POOL_SHADERS;
 extern _gfx_mem_pool_t *_GFX_POOL_RENDER_PIPELINES;
-extern _gfx_mem_pool_t *_GFX_POOL_COMPUTE_PIPELINES;
-extern _gfx_mem_pool_t *_GFX_POOL_SWAPCHAINS;
 
+#define GFX_MAX_FRAMES_IN_FLIGHT 2
 #define GFX_MAX_VERTEX_ATTRIBUTES 16
 #define GFX_MAX_VERTEXBUFFER_BINDSLOTS 8
 #define GFX_MAX_STORAGEBUFFER_BINDSLOTS 8
@@ -128,16 +128,16 @@ typedef enum
 
 typedef enum
 {
-  GFX_TYPE_VERTEX,
-  GFX_TYPE_INDEX,
-  GFX_TYPE_STORAGE,
+  GFX_BUFFER_TYPE_VERTEX,
+  GFX_BUFFER_TYPE_INDEX,
+  GFX_BUFFER_TYPE_STORAGE,
 } gfx_buffer_type;
 
 typedef enum
 {
-  GFX_USAGE_STATIC,
-  GFX_USAGE_DYNAMIC,
-  GFX_USAGE_STREAM,
+  GFX_BUFFER_USAGE_IMMUTABLE,
+  GFX_BUFFER_USAGE_DYNAMIC,
+  GFX_BUFFER_USAGE_STREAM,
 } gfx_buffer_usage;
 
 typedef enum
@@ -219,6 +219,24 @@ typedef enum
 
 typedef enum
 {
+  GFX_STAGE_VERTEX_BIT   = 1 << 0,
+  GFX_STAGE_FRAGMENT_BIT = 1 << 1,
+  GFX_STAGE_COMPUTE_BIT  = 1 << 2,
+} gfx_shader_stage_flags;
+
+typedef enum
+{
+  GFX_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+  GFX_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+  GFX_DESCRIPTOR_TYPE_SAMPLED_IMAGE, // combined image + sampler
+  GFX_DESCRIPTOR_TYPE_SEPARATE_IMAGE,
+  GFX_DESCRIPTOR_TYPE_SEPARATE_SAMPLER,
+  GFX_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+  GFX_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+} gfx_descriptor_type;
+
+typedef enum
+{
   GFX_LOAD_ACTION_LOAD,
   GFX_LOAD_ACTION_CLEAR,
   GFX_LOAD_ACTION_INVALIDATE,
@@ -233,11 +251,6 @@ typedef enum
 // API Definitions - Structs
 
 // Resource Handles
-
-typedef struct
-{
-  uint32_t id;
-} gfx_swapchain;
 
 typedef struct
 {
@@ -267,12 +280,7 @@ typedef struct
 typedef struct
 {
   uint32_t id;
-} gfx_render_pipeline;
-
-typedef struct
-{
-  uint32_t id;
-} gfx_compute_pipeline;
+} gfx_pipeline;
 
 // Render State
 
@@ -308,14 +316,33 @@ typedef struct
 {
   const char *glsl_name;
   gfx_vertex_format format;
-} gfx_vertex_shader_attribute;
+  uint32_t location;
+} gfx_vertex_attribute;
+
+// Shader Interface
 
 typedef struct
 {
-  gfx_vertex_format format;
-} gfx_vertex_pipeline_attribute;
+  const char *name;
+  uint32_t binding;
+  gfx_descriptor_type type;
+  uint32_t count;       // 1 for non-arrays
+  uint32_t stage_flags; // OR'd GFX_SHADER_STAGE_*_BIT
+  uint32_t block_size;  // 0 for image/sampler descriptors
+} gfx_descriptor_binding;
 
-// Shader Interface
+typedef struct
+{
+  uint32_t set;
+  const gfx_descriptor_binding *bindings;
+  uint32_t num_bindings;
+} gfx_descriptor_set;
+
+typedef struct
+{
+  uint32_t size;
+  uint32_t stage_flags;
+} gfx_push_constant_range;
 
 typedef struct
 {
@@ -380,15 +407,27 @@ typedef struct
 
 typedef struct
 {
-  int32_t vp_x;
-  int32_t vp_y;
-  uint32_t vp_w;
-  uint32_t vp_h;
+  // vec4_t viewport_rect;
+  // vec4_t scissor_rect;
+  vec4_t clear_color;
+  gfx_load_action load_action;
+  gfx_store_action store_action;
+} gfx_swap;
 
-  uint32_t sc_x;
-  uint32_t sc_y;
-  uint32_t sc_w;
-  uint32_t sc_h;
+typedef struct
+{
+  vec4_t viewport_rect;
+  vec4_t scissor_rect;
+
+  // int32_t vp_x;
+  // int32_t vp_y;
+  // uint32_t vp_w;
+  // uint32_t vp_h;
+
+  // uint32_t sc_x;
+  // uint32_t sc_y;
+  // uint32_t sc_w;
+  // uint32_t sc_h;
 
   gfx_color_attachment color_attachments[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_color_attachment resolve_attachments[GFX_MAX_COLOR_ATTACHMENTS];
@@ -410,13 +449,13 @@ typedef struct
 
 typedef struct
 {
-  gfx_buffer vertex_buffer;
+  gfx_buffer vertex_buffers[GFX_MAX_VERTEXBUFFER_BINDSLOTS];
   gfx_buffer index_buffer;
   gfx_buffer storage_buffers[GFX_MAX_STORAGEBUFFER_BINDSLOTS];
   gfx_view shader_images[GFX_MAX_SHADER_IMAGES];
   gfx_view views[GFX_MAX_VIEW_BINDSLOTS];
   gfx_sampler samplers[GFX_MAX_SAMPLER_BINDSLOTS];
-} gfx_render_bindings;
+} gfx_graphics_bindings;
 
 typedef struct
 {
@@ -444,8 +483,14 @@ typedef struct
 
 typedef struct
 {
+  bool has_fs;
+  bool has_vs;
+  bool has_cs;
+
   struct
   {
+    const gfx_vertex_attribute *attrs;
+    uint32_t num_attrs;
 #if defined( GFX_OPENGL )
 #elif defined( GFX_VULKAN )
     const uint32_t *spirv;
@@ -460,6 +505,20 @@ typedef struct
     uint32_t spirv_size;
 #endif
   } fs;
+  struct
+  {
+#if defined( GFX_OPENGL )
+#elif defined( GFX_VULKAN )
+    const uint32_t *spirv;
+    uint32_t spirv_size;
+#endif
+  } cs;
+
+  // Program-level resource interface (merged across stages)
+  const gfx_descriptor_set *sets;
+  uint32_t num_sets;
+
+  gfx_push_constant_range push_constant; // size=0 means none
 } gfx_shader_desc;
 
 typedef struct
@@ -471,9 +530,33 @@ typedef struct
 
 typedef struct
 {
-  gfx_shader vertex_shader;
-  gfx_shader fragment_shader;
-  gfx_vertex_pipeline_attribute attributes[GFX_MAX_VERTEX_ATTRIBUTES];
+  uint32_t buffer_index;
+  uint32_t
+    stride; // Byte offset between the next vertex or instance in the buffer
+  uint32_t step_rate; // How many instances or vertices to draw per advance of
+                      // the vertex buffer (usually step_rate is only > 1 if
+                      // using GFX_VERTEXSTEP_PER_INSTANCE)
+  gfx_vertex_step step_func; // Draw per vertex or per isntance
+} gfx_vertex_buffer_layout_state;
+
+typedef struct
+{
+  uint32_t buffer_index; // buffer index
+  uint32_t layout_location;
+  uint32_t offset;
+  gfx_vertex_format format;
+} gfx_vertex_attr_state;
+
+typedef struct
+{
+  gfx_vertex_buffer_layout_state buffers[GFX_MAX_VERTEXBUFFER_BINDSLOTS];
+  gfx_vertex_attr_state attrs[GFX_MAX_VERTEX_ATTRIBUTES];
+} gfx_vertex_layout_state;
+
+typedef struct
+{
+  gfx_shader shader;
+  gfx_vertex_layout_state layout;
   gfx_primitive_type primitive;
   gfx_index_format index;
   gfx_color_target_state colors[GFX_MAX_COLOR_ATTACHMENTS];
@@ -485,12 +568,7 @@ typedef struct
   bool polygon_offset;
   float polygon_offset_factor;
   float polygon_offset_units;
-} gfx_render_pipeline_desc;
-
-typedef struct
-{
-  gfx_shader compute_shader;
-} gfx_compute_pipeline_desc;
+} gfx_pipeline_desc;
 
 typedef struct
 {
@@ -584,12 +662,25 @@ typedef struct
   uint32_t max_swapchain_images;
 } gfx_backend_capabilities_t;
 
+// Forward
+
+struct _gfx_buffer_t;
+struct _gfx_image_t;
+struct _gfx_view_t;
+struct _gfx_sampler_t;
+struct _gfx_shader_t;
+struct _gfx_render_pipeline_t;
+struct _gfx_compute_pipeline_t;
+struct _gfx_swapchain_t;
+
+// TODO: Forward declare functions
+
 // API Definitions - Public Functions
 
 // Resource Creation
 
-gfx_buffer gfx_create_buf( const gfx_buffer_desc *desc );
-gfx_buffer gfx_destroy_buf( const gfx_buffer *buf );
+gfx_buffer gfx_create_buffer( const gfx_buffer_desc *desc );
+gfx_buffer gfx_destroy_buffer( const gfx_buffer *buf );
 
 gfx_image gfx_create_image( const gfx_image_desc *desc );
 gfx_image gfx_destroy_image( const gfx_image *img );
@@ -599,44 +690,35 @@ gfx_view gfx_destroy_view( const gfx_view *view );
 
 // gfx_sampler gfx_create_sampler(const gfx_sampler_desc *desc);
 
-gfx_shader gfx_create_vertex_shader( const gfx_shader_desc *desc );
-gfx_shader gfx_create_fragment_shader( const gfx_shader_desc *desc );
-gfx_shader gfx_create_compute_shader( const gfx_shader_desc *desc );
-gfx_shader gfx_destroy_shader( const gfx_shader shader );
+gfx_shader gfx_create_shader( const gfx_shader_desc *desc );
+void gfx_destroy_shader( gfx_shader *shader );
 
-gfx_render_pipeline gfx_create_render_pipeline(
-  const gfx_render_pipeline_desc *desc );
-gfx_render_pipeline gfx_destroy_render_pipeline(
-  const gfx_render_pipeline *pipeline );
-gfx_compute_pipeline gfx_create_compute_pipeline(
-  const gfx_compute_pipeline_desc *desc );
-gfx_render_pipeline gfx_destroy_compute_pipeline(
-  const gfx_render_pipeline *pipeline );
+gfx_pipeline gfx_create_pipeline( const gfx_pipeline_desc *desc );
+gfx_pipeline gfx_destroy_pipeline( const gfx_pipeline *pipeline );
 
-gfx_swapchain gfx_create_swapchain( const gfx_swapchain_desc *desc );
-gfx_swapchain gfx_destroy_swapchain( const gfx_swapchain *sc );
-
-gfx_view gfx_swapchain_acquire( const gfx_swapchain *sc );
+gfx_view gfx_swapchain_view();
 
 // Render Commands
 
-void gfx_begin_render( const gfx_pass *pass );
-void gfx_end_render( const gfx_pass *pass );
+void gfx_begin_pass( const gfx_pass *pass );
+void gfx_end_pass( const gfx_pass *pass );
 
-void gfx_begin_compute( const gfx_compute *compute );
-void gfx_end_compute( const gfx_compute *compute );
+void gfx_begin_swap( const gfx_swap *swap );
+void gfx_end_swap( const gfx_swap *swap );
 
-void gfx_use_render_pipeline( const gfx_render_pipeline *pipeline );
-void gfx_use_render_bindings( const gfx_render_bindings *binds );
+// void gfx_begin_compute( const gfx_compute *compute );
+// void gfx_end_compute( const gfx_compute *compute );
+
+void gfx_use_pipeline( const gfx_pipeline *pipeline );
+void gfx_use_graphics_bindings( const gfx_graphics_bindings *binds );
 
 void gfx_use_uniforms(
   const int uniform_block_slot, const void *data, size_t size );
 void gfx_dispatch( int num_groups_x, int num_groups_y, int num_groups_z );
 void gfx_draw(
   uint32_t base_element, uint32_t num_elements, uint32_t num_instances );
-void gfx_present( const gfx_swapchain *sc );
 
-void _gfx_init_rendering( const gfx_render_environment_desc *desc );
+void _gfx_init_rendering( const gfx_platform_environment_t *e );
 void _gfx_shut_rendering( void );
 
 #endif

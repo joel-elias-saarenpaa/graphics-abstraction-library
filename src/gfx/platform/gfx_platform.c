@@ -6,7 +6,8 @@
 #else
 #endif
 
-void _gfx_platform_init( const char *title, uint32_t width, uint32_t height )
+gfx_platform_environment_t _gfx_platform_init(
+  const char *title, uint32_t width, uint32_t height )
 {
   GFX_UNUSED( title );
   GFX_UNUSED( width );
@@ -15,9 +16,11 @@ void _gfx_platform_init( const char *title, uint32_t width, uint32_t height )
   GFX_ASSERT( width > 0 );
   GFX_ASSERT( height > 0 );
 #if defined( GFX_GLFW )
-  _gfx_glfw_platform_init( title, width, height );
+  return _gfx_glfw_platform_init( title, width, height );
 #else
 #endif
+
+  return (gfx_platform_environment_t){ 0 };
 }
 
 void _gfx_platform_shut( void )
@@ -49,6 +52,6 @@ bool _gfx_plaform_should_quit( void )
 #if defined( GFX_GLFW )
   return _gfx_glfw_plaform_should_quit();
 #else
+  GFX_ASSERT( 0 );
 #endif
-  return true;
 }

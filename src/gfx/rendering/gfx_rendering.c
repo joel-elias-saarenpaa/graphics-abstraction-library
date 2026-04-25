@@ -1,50 +1,58 @@
 #include "rendering/gfx_rendering.h"
 
+#include "gfx_common.h"
 #include "gfx_memory.h"
+#include "platform/gfx_platform.h"
 
 #if defined( GFX_OPENGL )
-#include "rendering/gfx_opengl.h"
+#include "gfx_opengl.c"
 #elif defined( GFX_VULKAN )
-#include "rendering/gfx_vulkan.h"
+#include "gfx_vulkan.c"
 #endif
 
-_gfx_mem_pool_t *_GFX_POOL_BUFFERS           = NULL;
-_gfx_mem_pool_t *_GFX_POOL_IMAGES            = NULL;
-_gfx_mem_pool_t *_GFX_POOL_VIEWS             = NULL;
-_gfx_mem_pool_t *_GFX_POOL_SAMPLERS          = NULL;
-_gfx_mem_pool_t *_GFX_POOL_SHADERS           = NULL;
-_gfx_mem_pool_t *_GFX_POOL_RENDER_PIPELINES  = NULL;
-_gfx_mem_pool_t *_GFX_POOL_COMPUTE_PIPELINES = NULL;
-_gfx_mem_pool_t *_GFX_POOL_SWAPCHAINS        = NULL;
+_gfx_mem_pool_t *_GFX_POOL_BUFFERS   = NULL;
+_gfx_mem_pool_t *_GFX_POOL_IMAGES    = NULL;
+_gfx_mem_pool_t *_GFX_POOL_VIEWS     = NULL;
+_gfx_mem_pool_t *_GFX_POOL_SAMPLERS  = NULL;
+_gfx_mem_pool_t *_GFX_POOL_SHADERS   = NULL;
+_gfx_mem_pool_t *_GFX_POOL_PIPELINES = NULL;
 
 // Resource Creation
-
-gfx_buffer gfx_create_buf( const gfx_buffer_desc *desc )
+gfx_buffer gfx_create_buffer( const gfx_buffer_desc *desc )
 {
   GFX_UNUSED( desc );
+  GFX_ASSERT( desc );
+
   uint32_t id = _gfx_pool_alloc( _GFX_POOL_BUFFERS );
   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
 
+  _gfx_buffer_t *_buf =
+    (void *)_GFX_POOL_GET( _GFX_POOL_BUFFERS, id, _gfx_buffer_t );
+  GFX_ASSERT( _buf );
+
 #if defined( GFX_OPENGL )
-  void *buf = (void *)_GFX_POOL_GET( _GFX_POOL_BUFFERS, id, _gfx_gl_buffer_t );
-  GFX_ASSERT( buf );
-  buf = _gfx_gl_create_buf( buf, desc );
+  _gfx_gl_create_buf( _buf, desc );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_create_buffer( _buf, desc );
 #endif
 
   return (gfx_buffer){ id };
 }
 
-gfx_buffer gfx_destroy_buf( const gfx_buffer *buf )
+gfx_buffer gfx_destroy_buffer( const gfx_buffer *buf )
 {
   GFX_UNUSED( buf );
+  GFX_ASSERT( buf );
   GFX_ASSERT( buf->id != GFX_INVALID_POOL_ID );
 
+  _gfx_buffer_t *_buf =
+    (void *)_GFX_POOL_GET( _GFX_POOL_BUFFERS, buf->id, _gfx_buffer_t );
+  GFX_ASSERT( _buf );
+
 #if defined( GFX_OPENGL )
-  void *buf = (void *)_GFX_POOL_GET( _GFX_POOL_BUFFERS, id, _gfx_gl_buffer_t );
-  GFX_ASSERT( buf );
-  _gfx_gl_destroy_buf( _buf );
+  _gfx_gl_destroy_buffer( _buf );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_destroy_buffer( _buf );
 #endif
 
   _gfx_pool_free( _GFX_POOL_BUFFERS, buf->id );
@@ -60,11 +68,14 @@ gfx_image gfx_create_image( const gfx_image_desc *desc )
   uint32_t id = _gfx_pool_alloc( _GFX_POOL_IMAGES );
   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
 
+  _gfx_image_t *_img =
+    (void *)_GFX_POOL_GET( _GFX_POOL_IMAGES, id, _gfx_image_t );
+  GFX_ASSERT( _img );
+
 #if defined( GFX_OPENGL )
-  void *img = (void *)_GFX_POOL_GET( _GFX_POOL_IMAGES, id, _gfx_gl_image_t );
-  GFX_ASSERT( img );
-  img = _gfx_gl_create_img( img, desc );
+  _gfx_gl_create_img( _img, desc );
 #elif defined( GFX_VULKAN )
+  // _gfx_vk_create_img( _img, desc );
 #endif
 
   return (gfx_image){ id };
@@ -76,12 +87,14 @@ gfx_image gfx_destroy_image( const gfx_image *img )
   GFX_ASSERT( img );
   GFX_ASSERT( img->id != GFX_INVALID_POOL_ID );
 
-#if defined( GFX_OPENGL )
-  void *_img =
-    (void *)_GFX_POOL_GET( _GFX_POOL_IMAGES, img->id, _gfx_gl_image_t );
+  _gfx_image_t *_img =
+    (void *)_GFX_POOL_GET( _GFX_POOL_IMAGES, img->id, _gfx_image_t );
   GFX_ASSERT( _img );
+
+#if defined( GFX_OPENGL )
   _gfx_gl_destroy_img( _img );
 #elif defined( GFX_VULKAN )
+  // _gfx_vk_destroy_img( _img );
 #endif
 
   _gfx_pool_free( _GFX_POOL_IMAGES, img->id );
@@ -97,14 +110,14 @@ gfx_view gfx_create_view( const gfx_view_desc *desc )
   uint32_t id = _gfx_pool_alloc( _GFX_POOL_VIEWS );
   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
 
+  _gfx_view_t *_view =
+    (void *)_GFX_POOL_GET( _GFX_POOL_VIEWS, id, _gfx_view_t );
+  GFX_ASSERT( _view );
+
 #if defined( GFX_OPENGL )
-  void *view = (void *)_GFX_POOL_GET( _GFX_POOL_VIEWS, id, _gfx_gl_view_t );
-  GFX_ASSERT( view );
-  view = _gfx_gl_create_view( view, desc );
+  _gfx_gl_create_view( _view, desc );
 #elif defined( GFX_VULKAN )
-  void *view = (void *)_GFX_POOL_GET( _GFX_POOL_VIEWS, id, _gfx_vk_view_t );
-  GFX_ASSERT( view );
-  view = _gfx_vk_create_view( view, desc );
+  _gfx_vk_create_view( _view, desc );
 #endif
 
   return (gfx_view){ id };
@@ -114,13 +127,16 @@ gfx_view gfx_destroy_view( const gfx_view *view )
 {
   GFX_UNUSED( view );
   GFX_ASSERT( view );
+  GFX_ASSERT( view->id != GFX_INVALID_POOL_ID );
+
+  _gfx_view_t *_view =
+    (void *)_GFX_POOL_GET( _GFX_POOL_VIEWS, view->id, _gfx_view_t );
+  GFX_ASSERT( _view );
 
 #if defined( GFX_OPENGL )
-  void *_view =
-    (void *)_GFX_POOL_GET( _GFX_POOL_VIEWS, view->id, _gfx_gl_view_t );
-  GFX_ASSERT( _view );
   _gfx_gl_destroy_view( _view );
 #elif defined( GFX_VULKAN )
+  // _gfx_vk_destroy_view( _view );
 #endif
 
   _gfx_pool_free( _GFX_POOL_VIEWS, view->id );
@@ -128,11 +144,28 @@ gfx_view gfx_destroy_view( const gfx_view *view )
   return (gfx_view){ GFX_INVALID_POOL_ID };
 }
 
-// gfx_sampler gfx_create_sampler(const gfx_sampler_desc *desc) {
-//   GFX_UNUSED(desc);
+// gfx_sampler gfx_create_sampler( const gfx_sampler_desc *desc )
+// {
+//   GFX_UNUSED( desc );
+//   GFX_ASSERT( desc );
+//
+//   uint32_t id = _gfx_pool_alloc( _GFX_POOL_SAMPLERS );
+//   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+//
+//   _gfx_sampler_t *_sampler =
+//     (void *)_GFX_POOL_GET( _GFX_POOL_SAMPLERS, id, _gfx_sampler_t );
+//   GFX_ASSERT( _sampler );
+//
+// #if defined( GFX_OPENGL )
+//   _gfx_gl_create_sampler( _sampler, desc );
+// #elif defined( GFX_VULKAN )
+//   // _gfx_vk_create_sampler( _sampler, desc );
+// #endif
+//
+//   return (gfx_sampler){ id };
 // }
 
-gfx_shader gfx_create_vertex_shader( const gfx_shader_desc *desc )
+gfx_shader gfx_create_shader( const gfx_shader_desc *desc )
 {
   GFX_UNUSED( desc );
   GFX_ASSERT( desc );
@@ -140,216 +173,174 @@ gfx_shader gfx_create_vertex_shader( const gfx_shader_desc *desc )
   uint32_t id = _gfx_pool_alloc( _GFX_POOL_SHADERS );
   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
 
+  _gfx_shader_t *_shader =
+    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, id, _gfx_shader_t );
+  GFX_ASSERT( _shader );
+  *_shader = (_gfx_shader_t){ 0 };
+
 #if defined( GFX_OPENGL )
-  void *shader =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, id, _gfx_gl_shader_t );
-  GFX_ASSERT( shader );
-  shader = _gfx_gl_create_vertex_shader( shader, desc );
+  _gfx_gl_create_shader( _shader, desc );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_create_shader( _shader, desc );
 #endif
 
   return (gfx_shader){ id };
 }
 
-gfx_shader gfx_create_fragment_shader( const gfx_shader_desc *desc )
-{
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  uint32_t id = _gfx_pool_alloc( _GFX_POOL_SHADERS );
-  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
-
-#if defined( GFX_OPENGL )
-  void *shader =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, id, _gfx_gl_shader_t );
-  GFX_ASSERT( shader );
-  shader = _gfx_gl_create_fragment_shader( shader, desc );
-#elif defined( GFX_VULKAN )
-#endif
-
-  return (gfx_shader){ id };
-}
-
-gfx_shader gfx_create_compute_shader( const gfx_shader_desc *desc )
-{
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  uint32_t id = _gfx_pool_alloc( _GFX_POOL_SHADERS );
-  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
-
-#if defined( GFX_OPENGL )
-  void *shader =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, id, _gfx_gl_shader_t );
-  GFX_ASSERT( shader );
-  shader = _gfx_gl_create_compute_shader( shader, desc );
-#elif defined( GFX_VULKAN )
-#endif
-
-  return (gfx_shader){ id };
-}
-
-gfx_shader gfx_destroy_shader( const gfx_shader shader )
+void gfx_destroy_shader( gfx_shader *shader )
 {
   GFX_UNUSED( shader );
-  GFX_ASSERT( shader.id != GFX_INVALID_POOL_ID );
+  GFX_ASSERT( shader );
+  GFX_ASSERT( shader->id != GFX_INVALID_POOL_ID );
+
+  _gfx_shader_t *_shader =
+    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, shader->id, _gfx_shader_t );
+  GFX_ASSERT( _shader );
 
 #if defined( GFX_OPENGL )
-  void *shader =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SHADERS, id, _gfx_gl_shader_t );
-  GFX_ASSERT( shader );
   _gfx_gl_destroy_shader( _shader );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_destroy_shader( _shader );
 #endif
 
-  _gfx_pool_free( _GFX_POOL_SHADERS, shader.id );
+  _gfx_pool_free( _GFX_POOL_SHADERS, shader->id );
 
-  return (gfx_shader){ GFX_INVALID_POOL_ID };
+  shader->id = GFX_INVALID_POOL_ID;
 }
 
-gfx_render_pipeline gfx_create_render_pipeline(
-  const gfx_render_pipeline_desc *desc )
+gfx_pipeline_desc _gfx_pipeline_desc_defaults( const gfx_pipeline_desc *desc )
+{
+  gfx_pipeline_desc _desc = { 0 };
+  _desc                   = *desc;
+
+  if ( _desc.primitive == GFX_PRIMITIVE_INVALID )
+  {
+    _desc.primitive = GFX_PRIMITIVE_TRIANGLES;
+  }
+
+  return _desc;
+}
+
+gfx_pipeline gfx_create_pipeline( const gfx_pipeline_desc *desc )
 {
   GFX_UNUSED( desc );
   GFX_ASSERT( desc );
 
-  uint32_t id = _gfx_pool_alloc( _GFX_POOL_RENDER_PIPELINES );
+  uint32_t id = _gfx_pool_alloc( _GFX_POOL_PIPELINES );
   GFX_ASSERT( id != GFX_INVALID_POOL_ID );
 
+  _gfx_pipeline_t *_pipeline =
+    (void *)_GFX_POOL_GET( _GFX_POOL_PIPELINES, id, _gfx_pipeline_t );
+  GFX_ASSERT( _pipeline );
+
+  gfx_pipeline_desc _desc = _gfx_pipeline_desc_defaults( desc );
+
 #if defined( GFX_OPENGL )
-  void *pipeline = (void *)_GFX_POOL_GET(
-    _GFX_POOL_RENDER_PIPELINES, id, _gfx_gl_render_pipeline_t );
-  GFX_ASSERT( pipeline );
-  pipeline = _gfx_gl_create_render_pipeline( pipeline, desc );
+  _gfx_gl_create_pipeline( _pipeline, _desc );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_create_pipeline( _pipeline, &_desc );
 #endif
 
-  return (gfx_render_pipeline){ id };
+  return (gfx_pipeline){ id };
 }
 
-gfx_render_pipeline gfx_destroy_render_pipeline(
-  const gfx_render_pipeline *pipeline )
+gfx_pipeline gfx_destroy_pipeline( const gfx_pipeline *pipeline )
 {
   GFX_UNUSED( pipeline );
+  GFX_ASSERT( pipeline );
   GFX_ASSERT( pipeline->id != GFX_INVALID_POOL_ID );
 
-#if defined( GFX_OPENGL )
-  void *pipeline = (void *)_GFX_POOL_GET(
-    _GFX_POOL_RENDER_PIPELINES, id, _gfx_gl_render_pipeline_t );
-  GFX_ASSERT( pipeline );
-  _gfx_gl_destroy_render_pipeline( _pipeline );
-#elif defined( GFX_VULKAN )
-#endif
-
-  _gfx_pool_free( _GFX_POOL_RENDER_PIPELINES, pipeline->id );
-
-  return (gfx_render_pipeline){ GFX_INVALID_POOL_ID };
-}
-
-gfx_compute_pipeline gfx_create_compute_pipeline(
-  const gfx_compute_pipeline_desc *desc )
-{
-}
-
-gfx_swapchain gfx_create_swapchain( const gfx_swapchain_desc *desc )
-{
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  uint32_t id = _gfx_pool_alloc( _GFX_POOL_SWAPCHAINS );
-  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  _gfx_pipeline_t *_pipeline =
+    (void *)_GFX_POOL_GET( _GFX_POOL_PIPELINES, pipeline->id, _gfx_pipeline_t );
+  GFX_ASSERT( _pipeline );
 
 #if defined( GFX_OPENGL )
-  void *sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, id, _gfx_gl_swapchain_t );
-  GFX_ASSERT( sc );
-  sc = _gfx_gl_create_swapchain( sc );
+  _gfx_gl_destroy_pipeline( _pipeline );
 #elif defined( GFX_VULKAN )
-  void *sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, id, _gfx_vk_swapchain_t );
-  GFX_ASSERT( sc );
-  sc = _gfx_vk_create_swapchain( sc, desc );
+  _gfx_vk_destroy_pipeline( _pipeline );
 #endif
 
-  return (gfx_swapchain){ id };
-}
+  _gfx_pool_free( _GFX_POOL_PIPELINES, pipeline->id );
 
-gfx_swapchain gfx_destroy_swapchain( const gfx_swapchain *sc )
-{
-  GFX_UNUSED( sc );
-  GFX_ASSERT( sc->id != GFX_INVALID_POOL_ID );
-
-#if defined( GFX_OPENGL )
-  void *_sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, sc->id, _gfx_gl_swapchain_t );
-  GFX_ASSERT( _sc );
-  _gfx_gl_destroy_swapchain( _sc );
-#elif defined( GFX_VULKAN )
-  void *_sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, sc->id, _gfx_vk_swapchain_t );
-  GFX_ASSERT( _sc );
-  _gfx_vk_destroy_swapchain( _sc );
-#endif
-
-  _gfx_pool_free( _GFX_POOL_SWAPCHAINS, sc->id );
-
-  return (gfx_swapchain){ GFX_INVALID_POOL_ID };
-}
-
-gfx_view gfx_swapchain_acquire( const gfx_swapchain *sc )
-{
-  GFX_UNUSED( sc );
-
-#if defined( GFX_OPENGL )
-  void *sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, id, _gfx_gl_swapchain_t );
-  GFX_ASSERT( sc );
-  return _gfx_gl_swapchain_acquire( _sc );
-#elif defined( GFX_VULKAN )
-  void *_sc =
-    (void *)_GFX_POOL_GET( _GFX_POOL_SWAPCHAINS, sc->id, _gfx_vk_swapchain_t );
-  GFX_ASSERT( _sc );
-  return _gfx_vk_swapchain_acquire( _sc );
-#endif
+  return (gfx_pipeline){ GFX_INVALID_POOL_ID };
 }
 
 // Render Commands
-
-// Swapchain image must be at colors[0], because  OpenGL enforces this via
-// framebuffer 0 and it keeps the API consistent across backends
-void gfx_begin_render( const gfx_pass *pass )
-{
-  GFX_UNUSED( pass );
-  GFX_ASSERT( pass );
-
-#if defined( GFX_OPENGL )
-  _gfx_gl_begin_render( &_pass );
-#elif defined( GFX_VULKAN )
-#endif
-}
 
 gfx_pass _gfx_pass_defaults( const gfx_pass *pass )
 {
   GFX_UNUSED( pass );
   GFX_ASSERT( pass );
 
-  GFX_ASSERT( pass->vp_w > 0 );
-  GFX_ASSERT( pass->vp_h > 0 );
+  gfx_pass _pass = { 0 };
+  _pass          = *pass;
 
-  return *pass;
+  GFX_ASSERT( _pass.viewport_rect.z > 0 );
+  GFX_ASSERT( _pass.viewport_rect.w > 0 );
+
+  return _pass;
 }
 
-void gfx_end_render( const gfx_pass *pass )
+gfx_swap _gfx_swap_defaults( const gfx_swap *swap )
+{
+  GFX_UNUSED( swap );
+  GFX_ASSERT( swap );
+
+  gfx_swap _swap = { 0 };
+  _swap          = *swap;
+
+  return _swap;
+}
+
+void gfx_begin_swap( const gfx_swap *swap )
+{
+  GFX_UNUSED( swap );
+  GFX_ASSERT( swap );
+
+  const gfx_swap _swap = _gfx_swap_defaults( swap );
+  (void)_swap;
+
+#if defined( GFX_OPENGL )
+#elif defined( GFX_VULKAN )
+  _gfx_vk_begin_swap( &_swap );
+#endif
+}
+
+void gfx_end_swap( const gfx_swap *swap )
+{
+  GFX_UNUSED( swap );
+  GFX_ASSERT( swap );
+
+#if defined( GFX_OPENGL )
+#elif defined( GFX_VULKAN )
+  _gfx_vk_end_swap( swap );
+#endif
+}
+
+void gfx_begin_pass( const gfx_pass *pass )
+{
+  GFX_UNUSED( pass );
+  GFX_ASSERT( pass );
+  //
+  //   const gfx_pass _pass = _gfx_pass_defaults( pass );
+  //   (void)_pass;
+  //
+  // #if defined( GFX_OPENGL )
+  //   _gfx_gl_begin_pass( pass );
+  // #elif defined( GFX_VULKAN )
+  //   _gfx_vk_begin_pass( &_pass );
+  // #endif
+}
+
+void gfx_end_pass( const gfx_pass *pass )
 {
   GFX_UNUSED( pass );
   GFX_ASSERT( pass );
 
-  const gfx_pass _pass = _gfx_pass_defaults( pass );
-  (void)_pass;
-
 #if defined( GFX_OPENGL )
   _gfx_gl_end_render( &_pass );
 #elif defined( GFX_VULKAN )
+  // _gfx_vk_end_render( &_pass );
 #endif
 }
 
@@ -373,22 +364,24 @@ void gfx_end_compute( const gfx_compute *compute )
 #endif
 }
 
-void gfx_use_render_pipeline( const gfx_render_pipeline *pipeline )
+void gfx_use_pipeline( const gfx_pipeline *pipeline )
 {
   GFX_UNUSED( pipeline );
   GFX_ASSERT( pipeline );
+  GFX_ASSERT( pipeline->id != GFX_INVALID_POOL_ID );
 
-#if defined( GFX_OPENGL )
-  void *_pipeline = (void *)_GFX_POOL_GET(
-    _GFX_POOL_RENDER_PIPELINES, pipeline->id, _gfx_gl_render_pipeline_t );
+  _gfx_pipeline_t *_pipeline =
+    (void *)_GFX_POOL_GET( _GFX_POOL_PIPELINES, pipeline->id, _gfx_pipeline_t );
   GFX_ASSERT( _pipeline );
 
-  _gfx_gl_use_render_pipeline( _pipeline );
+#if defined( GFX_OPENGL )
+  _gfx_gl_use_pipeline( _pipeline );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_use_pipeline( _pipeline );
 #endif
 }
 
-void gfx_use_render_bindings( const gfx_render_bindings *binds )
+void gfx_use_graphics_bindings( const gfx_graphics_bindings *binds )
 {
   GFX_UNUSED( binds );
   GFX_ASSERT( binds );
@@ -396,6 +389,7 @@ void gfx_use_render_bindings( const gfx_render_bindings *binds )
 #if defined( GFX_OPENGL )
   _gfx_gl_use_render_bindings( binds );
 #elif defined( GFX_VULKAN )
+  _gfx_vk_use_graphics_bindings( binds );
 #endif
 }
 
@@ -411,6 +405,7 @@ void gfx_use_uniforms(
 
 #if defined( GFX_OPENGL )
 #elif defined( GFX_VULKAN )
+  // _gfx_vk_use_uniforms()
 #endif
 }
 
@@ -435,58 +430,175 @@ void gfx_draw(
 #if defined( GFX_OPENGL )
   _gfx_gl_draw( base_element, num_elements, num_instances );
 #elif defined( GFX_VULKAN )
+  // Using 0 for base instance always for consistent API
+  uint32_t base_instance = 0;
+  _gfx_vk_draw( base_element, num_elements, base_instance, num_instances );
 #endif
 }
 
-void gfx_present( const gfx_swapchain *sc )
+void _gfx_create_mem_pools( void )
 {
-  GFX_UNUSED( sc );
+  _GFX_POOL_BUFFERS   = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
+  _GFX_POOL_IMAGES    = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
+  _GFX_POOL_VIEWS     = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
+  _GFX_POOL_SAMPLERS  = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
+  _GFX_POOL_SHADERS   = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
+  _GFX_POOL_PIPELINES = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
 
-#if defined( GFX_OPENGL )
-  _gfx_gl_present( sc );
-#elif defined( GFX_VULKAN )
-#endif
+  GFX_ASSERT( _GFX_POOL_BUFFERS );
+  GFX_ASSERT( _GFX_POOL_IMAGES );
+  GFX_ASSERT( _GFX_POOL_VIEWS );
+  GFX_ASSERT( _GFX_POOL_SAMPLERS );
+  GFX_ASSERT( _GFX_POOL_SHADERS );
+  GFX_ASSERT( _GFX_POOL_PIPELINES );
+
+  const uint32_t initial_mem_pool_size = 64;
+
+  _gfx_mem_pool_init(
+    _GFX_POOL_BUFFERS, sizeof( _gfx_buffer_t ), initial_mem_pool_size );
+  _gfx_mem_pool_init(
+    _GFX_POOL_IMAGES, sizeof( _gfx_image_t ), initial_mem_pool_size );
+  _gfx_mem_pool_init(
+    _GFX_POOL_VIEWS, sizeof( _gfx_view_t ), initial_mem_pool_size );
+  _gfx_mem_pool_init(
+    _GFX_POOL_SAMPLERS, sizeof( _gfx_sampler_t ), initial_mem_pool_size );
+  _gfx_mem_pool_init(
+    _GFX_POOL_SHADERS, sizeof( _gfx_shader_t ), initial_mem_pool_size );
+  _gfx_mem_pool_init(
+    _GFX_POOL_PIPELINES, sizeof( _gfx_pipeline_t ), initial_mem_pool_size );
 }
 
-gfx_render_environment_desc _gfx_desc_defaults(
-  const gfx_render_environment_desc *desc )
+void _gfx_destroy_buffer_callback( uint32_t id )
 {
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  gfx_render_environment_desc _desc = { 0 };
-
-  _desc.buffer_pool_size          = max( desc->buffer_pool_size, 64 );
-  _desc.image_pool_size           = max( desc->image_pool_size, 64 );
-  _desc.view_pool_size            = max( desc->view_pool_size, 64 );
-  _desc.sampler_pool_size         = max( desc->sampler_pool_size, 64 );
-  _desc.shader_pool_size          = max( desc->shader_pool_size, 64 );
-  _desc.render_pipeline_pool_size = max( desc->render_pipeline_pool_size, 64 );
-  _desc.compute_pipeline_pool_size =
-    max( desc->compute_pipeline_pool_size, 64 );
-  _desc.swapchain_pool_size = max( desc->swapchain_pool_size, 64 );
-
-  _desc.backend = desc->backend;
-
-  return _desc;
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  gfx_destroy_buffer( &(gfx_buffer){ id } );
 }
 
-void _gfx_init_rendering( const gfx_render_environment_desc *desc )
+void _gfx_destroy_image_callback( uint32_t id )
 {
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  gfx_destroy_image( &(gfx_image){ id } );
+}
+
+void _gfx_destroy_view_callback( uint32_t id )
+{
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  gfx_destroy_view( &(gfx_view){ id } );
+}
+
+void _gfx_destroy_sampler_callback( uint32_t id )
+{
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  // gfx_destroy_sampler( &(gfx_sampler){ id } );
+}
+
+void _gfx_destroy_shader_callback( uint32_t id )
+{
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  gfx_destroy_shader( &(gfx_shader){ id } );
+}
+
+void _gfx_destroy_pipeline_callback( uint32_t id )
+{
+  GFX_ASSERT( id != GFX_INVALID_POOL_ID );
+  gfx_destroy_pipeline( &(gfx_pipeline){ id } );
+}
+
+void _gfx_destroy_resources( void )
+{
+  GFX_ASSERT( _GFX_POOL_BUFFERS );
+  GFX_ASSERT( _GFX_POOL_IMAGES );
+  GFX_ASSERT( _GFX_POOL_VIEWS );
+  GFX_ASSERT( _GFX_POOL_SAMPLERS );
+  GFX_ASSERT( _GFX_POOL_SHADERS );
+  GFX_ASSERT( _GFX_POOL_PIPELINES );
+
+  _gfx_mem_pool_reset( _GFX_POOL_BUFFERS, _gfx_destroy_buffer_callback );
+  _gfx_mem_pool_reset( _GFX_POOL_IMAGES, _gfx_destroy_image_callback );
+  _gfx_mem_pool_reset( _GFX_POOL_VIEWS, _gfx_destroy_view_callback );
+  _gfx_mem_pool_reset( _GFX_POOL_SAMPLERS, _gfx_destroy_sampler_callback );
+  _gfx_mem_pool_reset( _GFX_POOL_SHADERS, _gfx_destroy_shader_callback );
+  _gfx_mem_pool_reset( _GFX_POOL_PIPELINES, _gfx_destroy_pipeline_callback );
+}
+
+void _gfx_destroy_mem_pools( void )
+{
+  GFX_ASSERT( _GFX_POOL_BUFFERS );
+  GFX_ASSERT( _GFX_POOL_IMAGES );
+  GFX_ASSERT( _GFX_POOL_VIEWS );
+  GFX_ASSERT( _GFX_POOL_SAMPLERS );
+  GFX_ASSERT( _GFX_POOL_SHADERS );
+  GFX_ASSERT( _GFX_POOL_PIPELINES );
+
+  _gfx_mem_pool_destroy( _GFX_POOL_BUFFERS );
+  _gfx_mem_pool_destroy( _GFX_POOL_IMAGES );
+  _gfx_mem_pool_destroy( _GFX_POOL_VIEWS );
+  _gfx_mem_pool_destroy( _GFX_POOL_SAMPLERS );
+  _gfx_mem_pool_destroy( _GFX_POOL_SHADERS );
+  _gfx_mem_pool_destroy( _GFX_POOL_PIPELINES );
+
+  GFX_FREE( _GFX_POOL_BUFFERS );
+  GFX_FREE( _GFX_POOL_IMAGES );
+  GFX_FREE( _GFX_POOL_VIEWS );
+  GFX_FREE( _GFX_POOL_SAMPLERS );
+  GFX_FREE( _GFX_POOL_SHADERS );
+  GFX_FREE( _GFX_POOL_PIPELINES );
+}
+
+void _gfx_debug_alive_resources( void )
+{
+  _GFX_LOG_DEBUG( "Alive Resources Summary" );
+
+  uint32_t num_buffers = _gfx_mem_pool_get_num_alive( _GFX_POOL_BUFFERS );
+  _GFX_LOG_DEBUG( "_GFX_POOL_BUFFERS NUM ALIVE: %u", num_buffers );
+
+  uint32_t num_images = _gfx_mem_pool_get_num_alive( _GFX_POOL_IMAGES );
+  _GFX_LOG_DEBUG( "_GFX_POOL_IMAGES NUM ALIVE: %u", num_images );
+
+  uint32_t num_views = _gfx_mem_pool_get_num_alive( _GFX_POOL_VIEWS );
+  _GFX_LOG_DEBUG( "_GFX_POOL_VIEWS NUM ALIVE: %u", num_views );
+
+  uint32_t num_samplers = _gfx_mem_pool_get_num_alive( _GFX_POOL_SAMPLERS );
+  _GFX_LOG_DEBUG( "_GFX_POOL_SAMPLERS NUM ALIVE: %u", num_samplers );
+
+  uint32_t num_shaders = _gfx_mem_pool_get_num_alive( _GFX_POOL_SHADERS );
+  _GFX_LOG_DEBUG( "_GFX_POOL_SHADERS NUM ALIVE: %u", num_shaders );
+
+  uint32_t num_pipelines = _gfx_mem_pool_get_num_alive( _GFX_POOL_PIPELINES );
+  _GFX_LOG_DEBUG( "_GFX_POOL_PIPELINES NUM ALIVE: %u", num_pipelines );
+
+  uint32_t total = num_buffers + num_images + num_views + num_samplers +
+                   num_shaders + num_pipelines;
+  _GFX_LOG_DEBUG( "TOTAL RESOURCES ALIVE: %u", total );
+
+  if ( total > 0 )
+  {
+    _GFX_LOG_WARN( "WARNING: %u resources still alive before shutdown! Call "
+                   "_gfx_destroy_resources() to clean them up.",
+      total );
+  }
+}
+void _gfx_init_rendering( const gfx_platform_environment_t *e )
+{
+  _gfx_create_mem_pools();
+
 #if defined( GFX_OPENGL )
-  _gfx_gl_init_backend( desc );
+  _gfx_gl_init_backend( e );
 #elif defined( GFX_VULKAN )
-  _gfx_vk_init_backend( desc );
+  _gfx_vk_init_backend( e );
 #endif
 }
 
 void _gfx_shut_rendering( void )
 {
+  _gfx_destroy_resources();
+  _gfx_debug_alive_resources();
+
 #if defined( GFX_OPENGL )
   _gfx_gl_shut_backend();
 #elif defined( GFX_VULKAN )
   _gfx_vk_shut_backend();
 #endif
+
+  _gfx_destroy_mem_pools();
 }

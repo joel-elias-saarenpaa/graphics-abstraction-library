@@ -15,7 +15,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+# set(CMAKE_CXX_EXTENSIONS OFF)
 
 # With CMake 3.21+ we can use the built-in PROJECT_IS_TOP_LEVEL variable.
 option(GFX_BUILD_EXAMPLES "Build gfx example programs" ${PROJECT_IS_TOP_LEVEL})
@@ -25,6 +25,7 @@ find_package(OpenGL REQUIRED)
 find_package(Vulkan REQUIRED)
 add_subdirectory(ext)
 
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
 
 
@@ -82,7 +83,7 @@ endif()
 
 # ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ 
 
-# Cross-platform Graphics Library (header-only, INTERFACE target)
+# Cross-platform Graphics Library 
 add_library(gfx
   # HEADERS
   
@@ -94,8 +95,6 @@ add_library(gfx
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/platform/gfx_glfw.h
 
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_rendering.h
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_vulkan.h
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_opengl.h
 
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx.h
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_common.h
@@ -110,6 +109,9 @@ add_library(gfx
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/platform/gfx_platform.c
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_rendering.c
+  # ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_opengl.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_vulkan.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_vma_impl.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/gfx_logging.c
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/gfx_memory.c
@@ -117,7 +119,8 @@ add_library(gfx
 
 )
 target_include_directories(gfx PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx
+  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx
+  ${CMAKE_CURRENT_SOURCE_DIR}/ext/vma
 )
 target_link_libraries(gfx PUBLIC 
     # TODO: only include backend specifics based on user selected backend
@@ -130,19 +133,11 @@ target_link_libraries(gfx PUBLIC
 target_compile_definitions(gfx PUBLIC
     $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:GFX_DEBUG>
 )
-
-
-# Helper: apply -fsanitize=address in Debug builds only, to executables only.
-# INTERFACE flags on `gfx` would propagate to every downstream consumer, which
-# we don't want — consumers of the library should not inherit ASan.
-function(gfx_enable_asan_debug target)
-    target_compile_options(${target} PRIVATE
-        $<$<AND:$<CONFIG:Debug>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-fsanitize=address>
-    )
-    target_link_options(${target} PRIVATE
-        $<$<AND:$<CONFIG:Debug>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-fsanitize=address>
-    )
-endfunction()
+# GPUOpen::VulkanMemoryAllocator is C++, so gfx_vulkan.h gets wrongly compiled as a C++ header 
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_vulkan.h
+    PROPERTIES LANGUAGE C
+)
 
 
 # GFX Shader Compiler — always built with release-level optimization,
@@ -223,7 +218,6 @@ if(GFX_BUILD_EXAMPLES)
   target_include_directories(hello-triangle PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}/include/examples
   )
-  gfx_enable_asan_debug(hello-triangle)
   gfx_set_backend(hello-triangle
       PLATFORM ${GFX_PLATFORM}
       RENDERER ${GFX_RENDERER}
@@ -244,7 +238,6 @@ if(GFX_BUILD_EXAMPLES)
       PRIVATE glfw
       PRIVATE glad
   )
-  gfx_enable_asan_debug(post-processing)
 
   # Compute Particles Example
   add_executable(compute-particles
@@ -255,7 +248,6 @@ if(GFX_BUILD_EXAMPLES)
       PRIVATE glfw
       PRIVATE glad
   )
-  gfx_enable_asan_debug(compute-particles)
 
   # Basic 3D-environment Example
   add_executable(basic-3d-environment
@@ -269,7 +261,6 @@ if(GFX_BUILD_EXAMPLES)
       PRIVATE stb_image
   )
   add_dependencies(basic-3d-environment copy_assets)
-  gfx_enable_asan_debug(basic-3d-environment)
 
   # BVH Example
   add_executable(bvh
@@ -283,7 +274,6 @@ if(GFX_BUILD_EXAMPLES)
       PRIVATE stb_image
   )
   add_dependencies(bvh copy_assets)
-  gfx_enable_asan_debug(bvh)
 
   # Global Illumination Path Tracing Example
   add_executable(gi_path_tracing
@@ -297,6 +287,5 @@ if(GFX_BUILD_EXAMPLES)
       PRIVATE stb_image
   )
   add_dependencies(gi_path_tracing copy_assets)
-  gfx_enable_asan_debug(gi_path_tracing)
 
 endif() # GFX_BUILD_EXAMPLES

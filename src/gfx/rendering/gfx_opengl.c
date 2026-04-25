@@ -1,6 +1,11 @@
 #ifndef GFX_OPENGL_H_
 #define GFX_OPENGL_H_
 
+#include "gfx_common.h"
+#include "gfx_logging.h"
+#include "gfx_memory.h"
+#include "rendering/gfx_rendering.h"
+
 #include <glad/glad.h>
 
 #ifdef GFX_DEBUG
@@ -239,7 +244,6 @@ typedef struct
   gfx_pixel_format format;
   gfx_view default_framebuffer_view; // the "0" fbo
   void *user_data;
-  gfx_gl_present_fn present;
 } _gfx_gl_swapchain_t;
 typedef _gfx_gl_swapchain_t _gfx_swapchain_t;
 
@@ -393,7 +397,7 @@ static GLenum _gfx_gl_target( const gfx_buffer_type type )
 {
   switch ( type )
   {
-  case GFX_TYPE_VERTEX:
+  case GFX_BUFFER_TYPE_VERTEX:
     return GL_ARRAY_BUFFER;
   case GFX_TYPE_INDEX:
     return GL_ELEMENT_ARRAY_BUFFER;
@@ -2175,55 +2179,8 @@ void _gfx_gl_present( const gfx_swapchain *sc )
 
 // Backend Management
 
-void _gfx_gl_init_memory_pools( const gfx_render_environment_desc *desc )
+void _gfx_gl_init_backend()
 {
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  _GFX_POOL_BUFFERS           = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_IMAGES            = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_VIEWS             = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_SAMPLERS          = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_SHADERS           = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_RENDER_PIPELINES  = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_COMPUTE_PIPELINES = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-  _GFX_POOL_SWAPCHAINS        = GFX_ALLOC( sizeof( _gfx_mem_pool_t ) );
-
-  GFX_ASSERT( _GFX_POOL_BUFFERS );
-  GFX_ASSERT( _GFX_POOL_IMAGES );
-  GFX_ASSERT( _GFX_POOL_VIEWS );
-  GFX_ASSERT( _GFX_POOL_SAMPLERS );
-  GFX_ASSERT( _GFX_POOL_SHADERS );
-  GFX_ASSERT( _GFX_POOL_RENDER_PIPELINES );
-  GFX_ASSERT( _GFX_POOL_COMPUTE_PIPELINES );
-  GFX_ASSERT( _GFX_POOL_SWAPCHAINS );
-
-  _gfx_mem_pool_init(
-    _GFX_POOL_BUFFERS, sizeof( _gfx_buffer_t ), desc->buffer_pool_size );
-  _gfx_mem_pool_init(
-    _GFX_POOL_IMAGES, sizeof( _gfx_image_t ), desc->image_pool_size );
-  _gfx_mem_pool_init(
-    _GFX_POOL_VIEWS, sizeof( _gfx_view_t ), desc->view_pool_size );
-  _gfx_mem_pool_init(
-    _GFX_POOL_SAMPLERS, sizeof( _gfx_sampler_t ), desc->sampler_pool_size );
-  _gfx_mem_pool_init(
-    _GFX_POOL_SHADERS, sizeof( _gfx_shader_t ), desc->shader_pool_size );
-  _gfx_mem_pool_init( _GFX_POOL_RENDER_PIPELINES,
-    sizeof( _gfx_render_pipeline_t ), desc->render_pipeline_pool_size );
-  _gfx_mem_pool_init( _GFX_POOL_COMPUTE_PIPELINES,
-    sizeof( _gfx_compute_pipeline_t ), desc->compute_pipeline_pool_size );
-  _gfx_mem_pool_init( _GFX_POOL_SWAPCHAINS, sizeof( _gfx_swapchain_t ),
-    desc->swapchain_pool_size );
-}
-
-
-void _gfx_gl_init_backend( const gfx_render_environment_desc *desc )
-{
-  GFX_UNUSED( desc );
-  GFX_ASSERT( desc );
-
-  _gfx_gl_init_memory_pools( desc );
-
   _GFX_CHECK_GL_ERROR();
 
   _gfx_gl_state = GFX_ALLOC( sizeof( _gfx_gl_state_t ) );

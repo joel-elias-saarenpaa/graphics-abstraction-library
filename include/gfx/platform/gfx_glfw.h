@@ -2,10 +2,19 @@
 #define GFX_GLFW_H_
 
 #include "gfx_time.h"
-#include "platform/gfx_keys.h"
-#include "platform/gfx_events.h"
 #include "gfx_common.h"
 #include "gfx_logging.h"
+#include "platform/gfx_keys.h"
+#include "platform/gfx_events.h"
+#include "platform/gfx_platform.h"
+
+#if defined( GFX_OPENGL )
+#define GLFW_INCLUDE_NONE
+#include <glad/glad.h>
+#elif defined( GFX_VULKAN )
+#define GLFW_INCLUDE_VULKAN
+#include <vulkan/vulkan.h>
+#endif
 
 #include <GLFW/glfw3.h>
 
@@ -544,13 +553,28 @@ static void _gfx_glfw_key_callback(
   }
 }
 
-void _gfx_glfw_platform_init(
+#if defined( GFX_VULKAN )
+
+VkSurfaceKHR _gfx_glfw_get_vk_surface( VkInstance i )
+{
+  VkSurfaceKHR surface;
+  VkResult result =
+    glfwCreateWindowSurface( i, _GFX_GLFW_STATE->window, NULL, &surface );
+  GFX_ASSERT( result == VK_SUCCESS );
+  return surface;
+}
+
+#endif
+
+gfx_platform_environment_t _gfx_glfw_platform_init(
   const char *title, uint32_t width, uint32_t height )
 {
   GFX_ASSERT( !_GFX_GLFW_STATE );
   GFX_ASSERT( title );
   GFX_ASSERT( width > 0 );
   GFX_ASSERT( height > 0 );
+
+  gfx_platform_environment_t e = { 0 };
 
   _GFX_GLFW_STATE = GFX_ALLOC( sizeof( _gfx_glfw_state_t ) );
   GFX_ASSERT( _GFX_GLFW_STATE );
@@ -587,7 +611,11 @@ void _gfx_glfw_platform_init(
 
   glfwSwapInterval( 1 );
 #elif defined( GFX_VULKAN )
+  e.get_vk_surface = _gfx_glfw_get_vk_surface;
+
 #endif
+
+  return e;
 }
 
 void _gfx_glfw_platform_begin_frame()
@@ -602,8 +630,8 @@ void _gfx_glfw_platform_begin_frame()
 
 void _gfx_glfw_platform_end_frame()
 {
-#if defined( GFX_OPENGL )
   GFX_ASSERT( _GFX_GLFW_STATE );
+#if defined( GFX_OPENGL )
   glfwSwapBuffers( _GFX_GLFW_STATE->window );
   glfwPollEvents();
 #elif defined( GFX_VULKAN )

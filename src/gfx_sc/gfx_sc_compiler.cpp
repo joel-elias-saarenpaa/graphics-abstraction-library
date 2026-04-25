@@ -4,6 +4,7 @@
 #include <glslang/Public/ResourceLimits.h>
 // #include <glslang/SPIRV/GlslangToSpv.h>
 #include <SPIRV/GlslangToSpv.h>
+#include <spirv_cross.hpp>
 
 #include <algorithm>
 #include <sstream>
@@ -120,6 +121,184 @@ static bool compile_block_to_spirv( const _gfx_shader_block &block,
   return true;
 }
 
+static std::string spirtype_to_glsl_type( const spirv_cross::SPIRType &t )
+{
+  using BT = spirv_cross::SPIRType::BaseType;
+
+  // Scalars
+  if ( t.vecsize == 1 && t.columns == 1 )
+  {
+    switch ( t.basetype )
+    {
+    case BT::Float:
+      return "float";
+    case BT::Int:
+      return "int";
+    case BT::UInt:
+      return "uint";
+    case BT::Double:
+      return "double";
+    case BT::Boolean:
+      return "bool";
+    default:
+      return "unknown";
+    }
+  }
+
+  // Matrices
+  if ( t.columns > 1 )
+  {
+    if ( t.basetype == BT::Float )
+    {
+      if ( t.columns == t.vecsize )
+      {
+        if ( t.columns == 2 )
+          return "mat2";
+        if ( t.columns == 3 )
+          return "mat3";
+        if ( t.columns == 4 )
+          return "mat4";
+      }
+      return "mat" + std::to_string( t.columns ) + "x" +
+             std::to_string( t.vecsize );
+    }
+  }
+
+  // Vectors
+  const char *prefix = "";
+  switch ( t.basetype )
+  {
+  case BT::Float:
+    prefix = "vec";
+    break;
+  case BT::Int:
+    prefix = "ivec";
+    break;
+  case BT::UInt:
+    prefix = "uvec";
+    break;
+  case BT::Double:
+    prefix = "dvec";
+    break;
+  case BT::Boolean:
+    prefix = "bvec";
+    break;
+  default:
+    return "unknown";
+  }
+  return std::string( prefix ) + std::to_string( t.vecsize );
+}
+
+static void extract_vertex_attrs_from_resources(
+  const spirv_cross::Compiler &compiler,
+  const spirv_cross::ShaderResources &resources,
+  std::vector<VertexAttrInfo> &out )
+{
+  for ( const auto &input : resources.stage_inputs )
+  {
+    const spirv_cross::SPIRType &type = compiler.get_type( input.type_id );
+
+    VertexAttrInfo attr;
+    attr.name = input.name;
+    attr.location =
+      compiler.get_decoration( input.id, spv::DecorationLocation );
+    attr.glsl_type = spirtype_to_glsl_type( type );
+
+    // Matrix inputs consume `columns` consecutive locations.
+    // Emit one entry per column so downstream binding code gets one
+    // attribute description per slot.
+    if ( type.columns > 1 )
+    {
+      std::string col_type = "vec" + std::to_string( type.vecsize );
+      for ( uint32_t c = 0; c < type.columns; ++c )
+      {
+        VertexAttrInfo col;
+        col.name      = attr.name + "_col" + std::to_string( c );
+        col.location  = attr.location + (int)c;
+        col.glsl_type = col_type;
+        out.push_back( col );
+      }
+    }
+    else
+    {
+      out.push_back( attr );
+    }
+  }
+
+  std::sort( out.begin(), out.end(),
+    []( const VertexAttrInfo &a, const VertexAttrInfo &b ) {
+      return a.location < b.location;
+    } );
+}
+static uint32_t array_count_from_type( const spirv_cross::SPIRType &type )
+{
+  // Non-array: type.array is empty
+  if ( type.array.empty() )
+    return 1;
+  // Bindless/unsized arrays have size 0 in SPIR-V — treat as 1 for counting,
+  // or flag specially if you want to support bindless.
+  uint32_t count = type.array[0];
+  return count == 0 ? 1 : count;
+}
+
+static void extract_descriptors( const spirv_cross::Compiler &compiler,
+  const spirv_cross::ShaderResources &res, _gfx_shader_stage stage,
+  std::vector<DescriptorBindingInfo> &out )
+{
+  const uint32_t stage_bit = 1u << static_cast<uint32_t>( stage );
+
+  auto push = [&]( const spirv_cross::Resource &r, DescriptorKind kind,
+                bool has_block_size ) {
+    const spirv_cross::SPIRType &type = compiler.get_type( r.type_id );
+
+    DescriptorBindingInfo d;
+    d.name    = r.name;
+    d.set     = compiler.get_decoration( r.id, spv::DecorationDescriptorSet );
+    d.binding = compiler.get_decoration( r.id, spv::DecorationBinding );
+    d.count   = array_count_from_type( type );
+    d.kind    = kind;
+    d.stage_mask = stage_bit;
+    d.block_size = has_block_size ? (uint32_t)compiler.get_declared_struct_size(
+                                      compiler.get_type( r.base_type_id ) )
+                                  : 0;
+    out.push_back( d );
+  };
+
+  for ( const auto &r : res.uniform_buffers )
+    push( r, DescriptorKind::UniformBuffer, true );
+  for ( const auto &r : res.storage_buffers )
+    push( r, DescriptorKind::StorageBuffer, true );
+  for ( const auto &r : res.sampled_images )
+    push( r, DescriptorKind::SampledImage, false );
+  for ( const auto &r : res.separate_images )
+    push( r, DescriptorKind::SeparateImage, false );
+  for ( const auto &r : res.separate_samplers )
+    push( r, DescriptorKind::SeparateSampler, false );
+  for ( const auto &r : res.storage_images )
+    push( r, DescriptorKind::StorageImage, false );
+  for ( const auto &r : res.subpass_inputs )
+    push( r, DescriptorKind::InputAttachment, false );
+}
+
+static void extract_push_constants( const spirv_cross::Compiler &compiler,
+  const spirv_cross::ShaderResources &res, _gfx_shader_stage stage,
+  PushConstantInfo &out )
+{
+  if ( res.push_constant_buffers.empty() )
+  {
+    out.size       = 0;
+    out.stage_mask = 0;
+    return;
+  }
+
+  // Vulkan allows only one push constant block per stage
+  const auto &pc                    = res.push_constant_buffers[0];
+  const spirv_cross::SPIRType &type = compiler.get_type( pc.base_type_id );
+
+  out.size       = (uint32_t)compiler.get_declared_struct_size( type );
+  out.stage_mask = 1u << static_cast<uint32_t>( stage );
+}
+
 CompiledShader compile_shader(
   const _gfx_parsed_shader &parsed, std::string &error_log )
 {
@@ -128,7 +307,7 @@ CompiledShader compile_shader(
   result.name      = parsed.shader_name;
   result.ctype_map = parsed.ctype_map;
 
-  // Compile each block to SPIR-V
+  // Compile each block to SPIR-V and extract reflection
   for ( const auto &block : parsed.blocks )
   {
     CompiledStage stage;
@@ -139,8 +318,23 @@ CompiledShader compile_shader(
       return CompiledShader(); // empty on error
     }
 
-    // Extract reflection (simplified for now)
-    // TODO: use SPIRV-Cross reflection API
+    // One compiler per stage, reused across all reflection passes
+    spirv_cross::Compiler compiler( stage.spirv );
+    spirv_cross::ShaderResources resources = compiler.get_shader_resources();
+
+    // Vertex attribute reflection (vertex stage only)
+    if ( block.stage == _gfx_shader_stage::Vertex )
+    {
+      extract_vertex_attrs_from_resources(
+        compiler, resources, stage.vertex_attrs );
+    }
+
+    // Descriptor reflection (all stages)
+    extract_descriptors( compiler, resources, block.stage, stage.descriptors );
+
+    // Push constant reflection (all stages)
+    extract_push_constants(
+      compiler, resources, block.stage, stage.push_constants );
 
     result.stages.push_back( stage );
   }

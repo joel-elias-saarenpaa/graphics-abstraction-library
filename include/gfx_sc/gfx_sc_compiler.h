@@ -17,19 +17,47 @@ enum class OutputLang
 struct VertexAttrInfo
 {
   std::string name;
-  std::string semantic; // "POSITION", "TEXCOORD0", etc.
   int location;
   std::string glsl_type; // "vec3", "vec4", etc.
 };
 
-struct UniformBlockInfo
+// struct UniformBlockInfo
+// {
+//   std::string name;
+//   int binding;
+//   size_t size;
+//   std::vector<std::string> member_names;
+//   std::vector<std::string> member_types;
+//   std::vector<size_t> member_offsets;
+// };
+
+enum class DescriptorKind
+{
+  UniformBuffer,
+  StorageBuffer,
+  SampledImage, // combined image+sampler
+  SeparateImage,
+  SeparateSampler,
+  StorageImage,
+  InputAttachment,
+};
+
+struct DescriptorBindingInfo
 {
   std::string name;
-  int binding;
-  size_t size;
-  std::vector<std::string> member_names;
-  std::vector<std::string> member_types;
-  std::vector<size_t> member_offsets;
+  uint32_t set;
+  uint32_t binding;
+  uint32_t count; // for arrays; 1 for non-arrays
+  DescriptorKind kind;
+  uint32_t stage_mask; // bit flags: 1<<Vertex | 1<<Fragment | 1<<Compute
+  // optional, useful for UBOs/SSBOs:
+  uint32_t block_size; // 0 for image/sampler resources
+};
+
+struct PushConstantInfo
+{
+  uint32_t size;
+  uint32_t stage_mask;
 };
 
 struct CompiledStage
@@ -37,7 +65,8 @@ struct CompiledStage
   _gfx_shader_stage stage;
   std::vector<uint32_t> spirv;
   std::vector<VertexAttrInfo> vertex_attrs; // only for vertex stage
-  std::vector<UniformBlockInfo> uniform_blocks;
+  std::vector<DescriptorBindingInfo> descriptors;
+  PushConstantInfo push_constants;
 
   std::string hlsl_source;
   std::string msl_source;

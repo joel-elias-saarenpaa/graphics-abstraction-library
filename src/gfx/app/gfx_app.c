@@ -5,22 +5,23 @@
 #include "app/gfx_app.h"
 #include "platform/gfx_platform.h"
 #include "platform/gfx_events.h"
+#include "rendering/gfx_rendering.h"
 
 static bool IS_QUIT_REQUESTED = false;
-static bool IS_RUNNING        = false;
 
 // User must implement
-extern gfx_app_config_t app_main( int argc, char **argv );
+extern gfx_app_config_t gfx_app_main( int argc, char **argv );
 
 int main( int argc, char **argv )
 {
-  GFX_ASSERT( !IS_RUNNING );
-
-  gfx_app_config_t cfg = app_main( argc, argv );
+  gfx_app_config_t cfg = gfx_app_main( argc, argv );
 
   _gfx_event_queue_init();
 
-  _gfx_platform_init( cfg.title, cfg.width, cfg.height );
+  gfx_platform_environment_t e =
+    _gfx_platform_init( cfg.title, cfg.width, cfg.height );
+
+  _gfx_init_rendering( &e );
 
 #if defined( GFX_GLFW )
 #if defined( GFX_OPENGL )
@@ -36,8 +37,6 @@ int main( int argc, char **argv )
   {
     cfg.init();
   }
-
-  IS_RUNNING = true;
 
   double previous_time = time_now();
   while ( true )
@@ -65,6 +64,8 @@ int main( int argc, char **argv )
   {
     cfg.shut();
   }
+
+  _gfx_shut_rendering();
 
   _gfx_platform_shut();
 

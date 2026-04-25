@@ -15,10 +15,9 @@ typedef struct
   init_fn init;
   frame_fn frame;
   shut_fn shut;
-  void *app_data_ptr;
 } gfx_app_config_t;
 
-gfx_app_config_t app_main( int argc, char **argv );
+gfx_app_config_t gfx_app_main( int argc, char **argv );
 
 void gfx_request_quit( void );
 
