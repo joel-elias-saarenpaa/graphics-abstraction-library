@@ -16,6 +16,8 @@ extern _gfx_mem_pool_t *_GFX_POOL_RENDER_PIPELINES;
 #define GFX_MAX_VERTEX_ATTRIBUTES 16
 #define GFX_MAX_VERTEXBUFFER_BINDSLOTS 8
 #define GFX_MAX_STORAGEBUFFER_BINDSLOTS 8
+#define GFX_MAX_SHADERS 64
+#define GFX_MAX_SETS_PER_SHADER 4
 #define GFX_MAX_UNIFORMBLOCK_BINDSLOTS 8
 #define GFX_MAX_UNIFORMBLOCK_MEMBERS 16
 #define GFX_MAX_COLOR_ATTACHMENTS 8
@@ -712,11 +714,13 @@ void gfx_end_swap( const gfx_swap *swap );
 void gfx_use_pipeline( const gfx_pipeline *pipeline );
 void gfx_use_graphics_bindings( const gfx_graphics_bindings *binds );
 
-void gfx_use_uniforms(
-  const int uniform_block_slot, const void *data, size_t size );
+void gfx_use_uniforms( const gfx_uniforms *uniforms );
 void gfx_dispatch( int num_groups_x, int num_groups_y, int num_groups_z );
 void gfx_draw(
   uint32_t base_element, uint32_t num_elements, uint32_t num_instances );
+
+void _gfx_rendering_begin_frame( void );
+void _gfx_rendering_end_frame( void );
 
 void _gfx_init_rendering( const gfx_platform_environment_t *e );
 void _gfx_shut_rendering( void );

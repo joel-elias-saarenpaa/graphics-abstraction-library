@@ -149,6 +149,7 @@ struct MergedDescriptor
   uint32_t count;
   uint32_t stage_mask;
   uint32_t block_size;
+  std::vector<UniformMemberInfo> members;
 };
 
 struct MergedPushConstant
@@ -182,6 +183,7 @@ static std::map<uint32_t, std::vector<MergedDescriptor>> merge_descriptors(
         m.count      = d.count;
         m.stage_mask = d.stage_mask;
         m.block_size = d.block_size;
+        m.members    = d.members;
         by_key[key]  = m;
       }
       else
@@ -317,6 +319,115 @@ static std::string emit_descriptors(
   return oss.str();
 }
 
+static std::string glsl_to_c_type( const std::string &glsl )
+{
+  if ( glsl == "float" )
+    return "float";
+  if ( glsl == "int" )
+    return "int32_t";
+  if ( glsl == "uint" )
+    return "uint32_t";
+  if ( glsl == "bool" )
+    return "uint32_t"; // GLSL bool is 4 bytes
+  if ( glsl == "vec2" )
+    return "vec2_t";
+  if ( glsl == "vec3" )
+    return "vec3_t";
+  if ( glsl == "vec4" )
+    return "vec4_t";
+  if ( glsl == "vec2" )
+    return "ivec2_t";
+  if ( glsl == "vec3" )
+    return "ivec3_t";
+  if ( glsl == "vec4" )
+    return "ivec4_t";
+  if ( glsl == "mat2" )
+    return "mat22_t";
+  if ( glsl == "mat3" )
+    return "mat33_t";
+  if ( glsl == "mat4" )
+    return "mat44_t";
+  if ( glsl == "mat2x3" )
+    return "mat23_t";
+  return "/* unknown: " + glsl + " */ uint8_t";
+}
+
+static std::string emit_uniform_block_structs(
+  const CompiledShader &compiled, const std::string &name_base )
+{
+  std::ostringstream oss;
+  auto by_set = merge_descriptors( compiled );
+
+  for ( const auto &kv : by_set )
+  {
+    for ( const auto &d : kv.second )
+    {
+      if ( d.kind != DescriptorKind::UniformBuffer &&
+           d.kind != DescriptorKind::StorageBuffer )
+        continue;
+      if ( d.members.empty() )
+        continue;
+
+      // typedef struct triangle_vs_params_t { ... } triangle_vs_params_t;
+      std::string struct_name = name_base + "_" + d.name + "_t";
+
+      oss << "typedef struct " << struct_name << " {\n";
+
+      // Members are already in declaration order from SPIRV-Cross.
+      // We emit them in offset order to mirror the GLSL block layout.
+      std::vector<UniformMemberInfo> sorted = d.members;
+      std::sort( sorted.begin(), sorted.end(),
+        []( const UniformMemberInfo &a, const UniformMemberInfo &b ) {
+          return a.offset < b.offset;
+        } );
+
+      uint32_t cursor = 0;
+      int pad_idx     = 0;
+
+      for ( const auto &m : sorted )
+      {
+        // Insert padding if needed to match GLSL std140 offsets.
+        if ( m.offset > cursor )
+        {
+          uint32_t pad = m.offset - cursor;
+          oss << "    uint8_t _pad" << pad_idx++ << "[" << pad << "];\n";
+        }
+
+        // std::string c_type = glsl_to_c_type( m.glsl_type, compiled.ctype_map
+        // );
+        std::string c_type = glsl_to_c_type( m.glsl_type );
+
+        if ( m.array_count > 1 )
+        {
+          oss << "    " << c_type << " " << m.name << "[" << m.array_count
+              << "];\n";
+        }
+        else
+        {
+          oss << "    " << c_type << " " << m.name << ";\n";
+        }
+
+        cursor = m.offset + m.size;
+      }
+
+      // Trailing pad to match block_size (std140 rounds up to vec4).
+      if ( cursor < d.block_size )
+      {
+        oss << "    uint8_t _pad" << pad_idx << "[" << ( d.block_size - cursor )
+            << "];\n";
+      }
+
+      oss << "} " << struct_name << ";\n\n";
+
+      // Compile-time size check so a stale generator gets caught early.
+      oss << "_Static_assert(sizeof(" << struct_name << ") == " << d.block_size
+          << ", \"" << struct_name << " size mismatch with shader\");\n\n";
+    }
+  }
+
+  return oss.str();
+}
+
 // --- Shader descriptor function --------------------------------------------
 
 static std::string emit_shader_descriptor(
@@ -440,9 +551,8 @@ std::string generate_header(
 
   // Emit reflection data
   header << emit_vertex_attrs( compiled, name_base );
+  header << emit_uniform_block_structs( compiled, name_base );
   header << emit_descriptors( compiled, name_base );
-
-  // Emit descriptor function
   header << emit_shader_descriptor( compiled, name_base );
 
   // Header guard closing

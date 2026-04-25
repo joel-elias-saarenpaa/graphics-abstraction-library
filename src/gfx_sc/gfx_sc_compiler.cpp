@@ -241,6 +241,32 @@ static uint32_t array_count_from_type( const spirv_cross::SPIRType &type )
   return count == 0 ? 1 : count;
 }
 
+static void extract_block_members( const spirv_cross::Compiler &compiler,
+  const spirv_cross::Resource &r, std::vector<UniformMemberInfo> &out )
+{
+  const spirv_cross::SPIRType &block_type = compiler.get_type( r.base_type_id );
+
+  const uint32_t member_count = (uint32_t)block_type.member_types.size();
+  for ( uint32_t i = 0; i < member_count; i++ )
+  {
+    const spirv_cross::SPIRType &mtype =
+      compiler.get_type( block_type.member_types[i] );
+
+    UniformMemberInfo m;
+    m.name      = compiler.get_member_name( r.base_type_id, i );
+    m.glsl_type = spirtype_to_glsl_type( mtype );
+    m.offset    = compiler.type_struct_member_offset( block_type, i );
+    m.size =
+      (uint32_t)compiler.get_declared_struct_member_size( block_type, i );
+
+    // Array handling: SPIRType::array holds the dimensions.
+    m.array_count =
+      mtype.array.empty() ? 1 : ( mtype.array[0] == 0 ? 1 : mtype.array[0] );
+
+    out.push_back( m );
+  }
+}
+
 static void extract_descriptors( const spirv_cross::Compiler &compiler,
   const spirv_cross::ShaderResources &res, _gfx_shader_stage stage,
   std::vector<DescriptorBindingInfo> &out )
@@ -261,6 +287,13 @@ static void extract_descriptors( const spirv_cross::Compiler &compiler,
     d.block_size = has_block_size ? (uint32_t)compiler.get_declared_struct_size(
                                       compiler.get_type( r.base_type_id ) )
                                   : 0;
+
+    if ( kind == DescriptorKind::UniformBuffer ||
+         kind == DescriptorKind::StorageBuffer )
+    {
+      extract_block_members( compiler, r, d.members );
+    }
+
     out.push_back( d );
   };
 

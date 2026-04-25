@@ -109,6 +109,9 @@ typedef struct
   VkPipelineLayout pipeline_layout;
   VkDescriptorSetLayout *set_layouts; // one per set
   uint32_t num_set_layouts;
+
+  VkDescriptorSet *frame_sets;
+
 } _gfx_vk_shader_t;
 typedef _gfx_vk_shader_t _gfx_shader_t;
 
@@ -129,10 +132,17 @@ typedef _gfx_vk_pipeline_t _gfx_pipeline_t;
 
 // Vulkan Backend - Vulkan State
 
+#define _GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE                                 \
+  ( 16 * 1024 * 1024 ) // 16 MB per frame times GFX_MAX_FRAMES_IN_FLIGHT
 typedef struct
 {
-
-} _gfx_vk_frame_t;
+  VkBuffer buffer;
+  VmaAllocation allocation;
+  void *mapped;
+  uint32_t head;
+  uint32_t capacity;
+  VkDescriptorSet set;
+} _gfx_vk_frame_uniform_ring;
 
 typedef struct
 {
@@ -160,6 +170,8 @@ typedef struct
   VkFormat swapchain_format;
   VkExtent2D swapchain_extent;
 
+  VkDescriptorPool descriptor_pool;
+
   uint32_t in_flight_frame_idx;
   uint32_t current_swapchain_image_idx;
   struct
@@ -169,10 +181,21 @@ typedef struct
     VkCommandBuffer stream_command_buffer;
     VkFence fence;
     VkSemaphore image_available;
+    _gfx_vk_frame_uniform_ring ring;
+
+    // Pending dynamic offsets accumulated by use_uniforms() for the next draw
+    // call
+    // Reset after each draw
+    uint32_t pending_dynamic_offsets[GFX_MAX_SETS_PER_SHADER *
+                                     GFX_MAX_UNIFORMBLOCK_BINDSLOTS];
+    uint32_t pending_dynamic_offset_count;
+
   } in_flight_frames[GFX_MAX_FRAMES_IN_FLIGHT];
 
   VkSemaphore *render_finished_semaphores;
   uint32_t num_render_finished_semaphores;
+
+  const _gfx_pipeline_t *current_pipeline;
 
 } _gfx_vk_state_t;
 
@@ -412,7 +435,7 @@ static VkDescriptorType _gfx_vk_descriptor_type( gfx_descriptor_type t )
   switch ( t )
   {
   case GFX_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
   case GFX_DESCRIPTOR_TYPE_STORAGE_BUFFER:
     return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   case GFX_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
@@ -427,7 +450,7 @@ static VkDescriptorType _gfx_vk_descriptor_type( gfx_descriptor_type t )
     return VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
   }
   GFX_ASSERT( 0 );
-  return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 }
 
 static VkShaderStageFlags _gfx_vk_shader_stage_flags( uint32_t flags )
@@ -1253,16 +1276,6 @@ void _gfx_vk_destroy_swapchain( void )
 {
   vkDestroySwapchainKHR( _VK->logical_device, _VK->vk_swapchain, NULL );
 
-  // GFX_ASSERT( _VK->num_vk_swapchain_images );
-  // for ( uint32_t i = 0; i < _VK->num_vk_swapchain_images; i++ )
-  // {
-  //   if ( _VK->vk_swapchain_images[i] != VK_NULL_HANDLE )
-  //   {
-  //     vkDestroyImage( _VK->logical_device, _VK->vk_swapchain_images[i], NULL
-  //     ); _VK->vk_swapchain_images[i] = VK_NULL_HANDLE;
-  //   }
-  // }
-
   GFX_ASSERT( _VK->num_vk_swapchain_views );
   for ( uint32_t i = 0; i < _VK->num_vk_swapchain_views; i++ )
   {
@@ -1308,32 +1321,144 @@ void _gfx_vk_destroy_vma_allocator( void )
   vmaDestroyAllocator( _VK->vma_allocator );
 }
 
-void _gfx_vk_create_in_flight_frame_data( void )
+void _gfx_vk_create_frame_uniform_rings( void )
+{
+  VkResult result = { 0 };
+
+  VkDescriptorPoolSize descriptor_pool_sizes[] = {
+    {
+     .type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+     .descriptorCount = GFX_MAX_SHADERS * GFX_MAX_FRAMES_IN_FLIGHT *
+                         GFX_MAX_SETS_PER_SHADER *
+                         GFX_MAX_UNIFORMBLOCK_BINDSLOTS, },
+    // TODO: Add more entries for samplers, storage buffers, etc.
+    // They follow the same maxSets * bindings_per_set pattern
+  };
+
+  VkDescriptorPoolCreateInfo descriptor_pool_info = { 0 };
+  descriptor_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  descriptor_pool_info.maxSets =
+    GFX_MAX_SHADERS * GFX_MAX_FRAMES_IN_FLIGHT * GFX_MAX_SETS_PER_SHADER;
+  descriptor_pool_info.poolSizeCount =
+    sizeof( descriptor_pool_sizes ) / sizeof( descriptor_pool_sizes[0] );
+  descriptor_pool_info.pPoolSizes = descriptor_pool_sizes;
+  descriptor_pool_info.flags      = 0;
+
+  result = vkCreateDescriptorPool(
+    _VK->logical_device, &descriptor_pool_info, NULL, &_VK->descriptor_pool );
+  GFX_ASSERT( result == VK_SUCCESS );
+
+  for ( size_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
+  {
+    VkBufferCreateInfo ubo_info = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+      .size  = _GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE,
+      .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+    };
+
+    VmaAllocationCreateInfo allocInfo = {
+      .usage = VMA_MEMORY_USAGE_AUTO,
+      .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+               VMA_ALLOCATION_CREATE_MAPPED_BIT,
+    };
+
+    _gfx_vk_frame_uniform_ring *ring = &_VK->in_flight_frames[i].ring;
+
+    VmaAllocationInfo info;
+    result = vmaCreateBuffer( _VK->vma_allocator, &ubo_info, &allocInfo,
+      &ring->buffer, &ring->allocation, &info );
+    GFX_ASSERT( result == VK_SUCCESS );
+
+    ring->mapped   = info.pMappedData;
+    ring->head     = 0;
+    ring->capacity = _GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE;
+  }
+}
+
+void _gfx_vk_destroy_frame_uniform_rings( void )
+{
+  for ( int i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
+  {
+    _gfx_vk_frame_uniform_ring *ring = &_VK->in_flight_frames[i].ring;
+    vmaDestroyBuffer( _VK->vma_allocator, ring->buffer, ring->allocation );
+  }
+  vkDestroyDescriptorPool(
+    _VK->logical_device, _VK->descriptor_pool, NULL ); // frees all sets
+}
+
+void _gfx_vk_create_command_objects( void )
 {
   VkResult result = { 0 };
 
   for ( size_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
   {
-    VkCommandPoolCreateInfo pool_info = { 0 };
-    pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT |
-                      VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    pool_info.queueFamilyIndex = _VK->graphics_queue_family_idx;
-    result = vkCreateCommandPool( _VK->logical_device, &pool_info, NULL,
+    VkCommandPoolCreateInfo cmd_pool_info = { 0 };
+    cmd_pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    cmd_pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT |
+                          VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    cmd_pool_info.queueFamilyIndex = _VK->graphics_queue_family_idx;
+    result = vkCreateCommandPool( _VK->logical_device, &cmd_pool_info, NULL,
       &_VK->in_flight_frames[i].command_pool );
     GFX_ASSERT( result == VK_SUCCESS );
 
-    VkCommandBufferAllocateInfo alloc_info = { 0 };
-    alloc_info.sType       = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    alloc_info.commandPool = _VK->in_flight_frames[i].command_pool;
-    alloc_info.level       = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    alloc_info.commandBufferCount = 1;
-    result = vkAllocateCommandBuffers( _VK->logical_device, &alloc_info,
+    VkCommandBufferAllocateInfo cmd_alloc_info = { 0 };
+    cmd_alloc_info.sType       = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cmd_alloc_info.commandPool = _VK->in_flight_frames[i].command_pool;
+    cmd_alloc_info.level       = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cmd_alloc_info.commandBufferCount = 1;
+    result = vkAllocateCommandBuffers( _VK->logical_device, &cmd_alloc_info,
       &_VK->in_flight_frames[i].command_buffer );
     GFX_ASSERT( result == VK_SUCCESS );
-    result = vkAllocateCommandBuffers( _VK->logical_device, &alloc_info,
+    result = vkAllocateCommandBuffers( _VK->logical_device, &cmd_alloc_info,
       &_VK->in_flight_frames[i].stream_command_buffer );
     GFX_ASSERT( result == VK_SUCCESS );
+  }
+}
+
+void _gfx_vk_destroy_command_objects( void )
+{
+  for ( size_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
+  {
+    // Wait for GPU to finish using these resources (safe guard)
+    if ( _VK->in_flight_frames[i].fence != VK_NULL_HANDLE )
+    {
+      vkWaitForFences( _VK->logical_device, 1, &_VK->in_flight_frames[i].fence,
+        VK_TRUE, UINT64_MAX );
+    }
+
+    // Command buffers are implicitly freed when destroying the pool,
+    // but can be freed explicitly if desired:
+    /*
+    vkFreeCommandBuffers(
+      _VK->logical_device,
+      _VK->in_flight_frames[i].command_pool,
+      1,
+      &_VK->in_flight_frames[i].command_buffer
+    );
+    vkFreeCommandBuffers(
+      _VK->logical_device,
+      _VK->in_flight_frames[i].command_pool,
+      1,
+      &_VK->in_flight_frames[i].stream_command_buffer
+    );
+    */
+
+    // Destroy command pool (frees command buffers)
+    if ( _VK->in_flight_frames[i].command_pool )
+    {
+      vkDestroyCommandPool(
+        _VK->logical_device, _VK->in_flight_frames[i].command_pool, NULL );
+      _VK->in_flight_frames[i].command_pool = VK_NULL_HANDLE;
+    }
+  }
+}
+
+void _gfx_vk_create_sync_objects( void )
+{
+  VkResult result = { 0 };
+
+  for ( size_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
+  {
 
     VkFenceCreateInfo fence_info = { 0 };
     fence_info.sType             = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
@@ -1374,7 +1499,7 @@ void _gfx_vk_create_in_flight_frame_data( void )
   _VK->in_flight_frame_idx         = 0;
 }
 
-void _gfx_vk_destroy_in_flight_frame_data( void )
+void _gfx_vk_destroy_sync_objects( void )
 {
   for ( size_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
   {
@@ -1399,32 +1524,7 @@ void _gfx_vk_destroy_in_flight_frame_data( void )
         _VK->logical_device, _VK->in_flight_frames[i].fence, NULL );
       _VK->in_flight_frames[i].fence = VK_NULL_HANDLE;
     }
-
-    // Command buffers are implicitly freed when destroying the pool,
-    // but can be freed explicitly if desired:
-    /*
-    vkFreeCommandBuffers(
-      _VK->logical_device,
-      _VK->in_flight_frames[i].command_pool,
-      1,
-      &_VK->in_flight_frames[i].command_buffer
-    );
-    vkFreeCommandBuffers(
-      _VK->logical_device,
-      _VK->in_flight_frames[i].command_pool,
-      1,
-      &_VK->in_flight_frames[i].stream_command_buffer
-    );
-    */
-
-    // Destroy command pool (frees command buffers)
-    if ( _VK->in_flight_frames[i].command_pool )
-    {
-      vkDestroyCommandPool(
-        _VK->logical_device, _VK->in_flight_frames[i].command_pool, NULL );
-      _VK->in_flight_frames[i].command_pool = VK_NULL_HANDLE;
-    }
-  } // End of for loop
+  }
 
   GFX_ASSERT( _VK->render_finished_semaphores );
   for ( size_t i = 0; i < _VK->num_render_finished_semaphores; i++ )
@@ -1472,6 +1572,9 @@ void _gfx_vk_create_shader( _gfx_shader_t *shader, const gfx_shader_desc *desc )
 {
   GFX_ASSERT( shader );
   GFX_ASSERT( desc );
+
+  VkResult result = { 0 };
+  GFX_UNUSED( result );
 
   // Shader modules + cached stage create infos
   VkPipelineShaderStageCreateInfo stage_info = { 0 };
@@ -1569,6 +1672,91 @@ void _gfx_vk_create_shader( _gfx_shader_t *shader, const gfx_shader_desc *desc )
   VkResult pipeline_layout_result = vkCreatePipelineLayout( _VK->logical_device,
     &pipeline_layout_info, NULL, &shader->pipeline_layout );
   GFX_ASSERT( pipeline_layout_result == VK_SUCCESS );
+
+  // Allocate sets
+  if ( desc->num_sets > 0 )
+  {
+    shader->frame_sets =
+      GFX_ALLOC( sizeof( VkDescriptorSet ) * GFX_MAX_FRAMES_IN_FLIGHT *
+                 shader->num_set_layouts );
+    for ( uint32_t i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ )
+    {
+      // Allocate one set per layout for this frame.
+      VkDescriptorSetAllocateInfo alloc_info = { 0 };
+      alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+      alloc_info.descriptorPool     = _VK->descriptor_pool;
+      alloc_info.descriptorSetCount = shader->num_set_layouts;
+      alloc_info.pSetLayouts        = shader->set_layouts;
+
+      VkResult result = vkAllocateDescriptorSets( _VK->logical_device,
+        &alloc_info, &shader->frame_sets[i * shader->num_set_layouts] );
+      GFX_ASSERT( result == VK_SUCCESS );
+
+      // Build writes for every dynamic UBO binding in every set.
+      // Worst-case bound: every binding in every set is a dynamic UBO.
+      uint32_t total_bindings = 0;
+      for ( uint32_t s = 0; s < desc->num_sets; s++ )
+      {
+        total_bindings += desc->sets[s].num_bindings;
+      }
+
+      VkWriteDescriptorSet *writes =
+        GFX_ALLOC( sizeof( VkWriteDescriptorSet ) * total_bindings );
+      VkDescriptorBufferInfo *infos =
+        GFX_ALLOC( sizeof( VkDescriptorBufferInfo ) * total_bindings );
+      uint32_t write_count = 0;
+
+      _gfx_vk_frame_uniform_ring *ring = &_VK->in_flight_frames[i].ring;
+
+      for ( uint32_t s = 0; s < desc->num_sets; s++ )
+      {
+        const gfx_descriptor_set *set = &desc->sets[s];
+        for ( uint32_t b = 0; b < set->num_bindings; b++ )
+        {
+          const gfx_descriptor_binding *bd = &set->bindings[b];
+
+          // Only dynamic UBOs are backed by the ring. Other types
+          // (samplers, storage images, etc.) get written elsewhere.
+          if ( bd->type != GFX_DESCRIPTOR_TYPE_UNIFORM_BUFFER )
+            continue;
+
+          VkDeviceSize range =
+            _VK->physical_device_properties.limits.maxUniformBufferRange;
+          if ( range > _GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE )
+          {
+            range = _GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE;
+          }
+
+          infos[write_count] = (VkDescriptorBufferInfo){
+            .buffer = ring->buffer,
+            .offset = 0,
+            .range  = range,
+          };
+
+          writes[write_count] = (VkWriteDescriptorSet){
+            .sType      = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet     = shader->frame_sets[i * shader->num_set_layouts + s],
+            .dstBinding = bd->binding,
+            .dstArrayElement = 0,
+            .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+            .descriptorCount = 1,
+            .pBufferInfo     = &infos[write_count],
+          };
+          write_count++;
+        }
+      }
+
+      // Submit all writes for this frame in one batched call.
+      if ( write_count > 0 )
+      {
+        vkUpdateDescriptorSets(
+          _VK->logical_device, write_count, writes, 0, NULL );
+      }
+
+      GFX_FREE( writes );
+      GFX_FREE( infos );
+    }
+  }
 }
 
 void _gfx_vk_destroy_shader( _gfx_shader_t *shader )
@@ -2193,6 +2381,25 @@ void _gfx_vk_buffer_write( _gfx_buffer_t *buf, uint32_t frame_index,
   }
 }
 
+void _gfx_vk_rendering_begin_frame( void )
+{
+  uint32_t slot = _VK->in_flight_frame_idx;
+
+  // Wait for the GPU to finish whatever used this slot last time
+  // THIS REQUIRES VK_FENCE_CREATE_SIGNALED_BIT !!!
+  vkWaitForFences( _VK->logical_device, 1, &_VK->in_flight_frames[slot].fence,
+    VK_TRUE, UINT64_MAX );
+  vkResetFences( _VK->logical_device, 1, &_VK->in_flight_frames[slot].fence );
+
+  _VK->in_flight_frames[slot].ring.head                    = 0;
+  _VK->in_flight_frames[slot].pending_dynamic_offset_count = 0;
+  _VK->current_pipeline                                    = NULL;
+}
+
+void _gfx_vk_rendering_end_frame( void )
+{
+}
+
 void _gfx_vk_begin_swap( const gfx_swap *swap )
 {
   GFX_UNUSED( swap );
@@ -2202,12 +2409,6 @@ void _gfx_vk_begin_swap( const gfx_swap *swap )
 
   uint32_t slot       = _VK->in_flight_frame_idx;
   VkCommandBuffer cmd = _VK->in_flight_frames[slot].command_buffer;
-
-  // Wait for the GPU to finish whatever used this slot last time
-  // THIS REQUIRES VK_FENCE_CREATE_SIGNALED_BIT !!!
-  vkWaitForFences( _VK->logical_device, 1, &_VK->in_flight_frames[slot].fence,
-    VK_TRUE, UINT64_MAX );
-  vkResetFences( _VK->logical_device, 1, &_VK->in_flight_frames[slot].fence );
 
   // Reset this slot's command pool (bulk-resets its command buffer too)
   vkResetCommandPool(
@@ -2409,13 +2610,11 @@ void _gfx_vk_use_pipeline( const _gfx_pipeline_t *p )
   GFX_ASSERT( p->vk_pipeline != VK_NULL_HANDLE );
   vkCmdBindPipeline( cmd, bindpoint, p->vk_pipeline );
 
-  // GFX_ASSERT( p->shader );
-  // vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-  //   p->shader->pipeline_layout,
-  //   0, // first set index
-  //   p->shader->num_set_layouts,
-  //   p->shader->set_layouts, // VkDescriptorSet[]
-  //   0, NULL );
+  _VK->current_pipeline = p;
+
+  // Each new pipeline starts a fresh uniform-binding cycle
+  _VK->in_flight_frames[_VK->in_flight_frame_idx].pending_dynamic_offset_count =
+    0;
 }
 
 void _gfx_vk_use_graphics_bindings( const gfx_graphics_bindings *binds )
@@ -2476,13 +2675,83 @@ void _gfx_vk_use_graphics_bindings( const gfx_graphics_bindings *binds )
   }
 }
 
+void _gfx_vk_use_uniforms( const gfx_uniforms *u )
+{
+  GFX_ASSERT( u );
+  GFX_ASSERT( u->data );
+  GFX_ASSERT( u->size > 0 );
+  GFX_ASSERT( _VK->current_pipeline &&
+              "use_pipeline must be called before use_uniforms" );
+
+  const uint32_t frame             = _VK->in_flight_frame_idx;
+  _gfx_vk_frame_uniform_ring *ring = &_VK->in_flight_frames[frame].ring;
+
+  const VkPhysicalDeviceLimits *limits =
+    &_VK->physical_device_properties.limits;
+
+  // 1. Align the ring head up to the device's required alignment for
+  //    dynamic UBO offsets.
+  const VkDeviceSize align = limits->minUniformBufferOffsetAlignment;
+  uint32_t aligned_offset =
+    (uint32_t)_gfx_vk_align_up( (VkDeviceSize)ring->head, align );
+
+  // 2. Sanity checks: doesn't exceed the per-binding device limit, and
+  //    fits in the ring.
+  GFX_ASSERT( u->size <= limits->maxUniformBufferRange );
+  GFX_ASSERT( aligned_offset + u->size <= ring->capacity &&
+              "uniform ring overflow — increase "
+              "_GFX_VK_FRAME_UNIFORM_RING_BUFFER_SIZE" );
+
+  // 3. Copy the user's struct into the mapped ring memory.
+  memcpy( (char *)ring->mapped + aligned_offset, u->data, u->size );
+
+  // 4. Advance the head past this allocation.
+  ring->head = aligned_offset + (uint32_t)u->size;
+
+  // 5. Stash the offset for the next draw call.
+  uint32_t *slot = &_VK->in_flight_frames[frame].pending_dynamic_offset_count;
+  GFX_ASSERT(
+    *slot < GFX_MAX_SETS_PER_SHADER * GFX_MAX_UNIFORMBLOCK_BINDSLOTS );
+  _VK->in_flight_frames[frame].pending_dynamic_offsets[*slot] = aligned_offset;
+  ( *slot )++;
+}
+
 void _gfx_vk_draw( uint32_t base_element, uint32_t num_elements,
   uint32_t base_instance, uint32_t num_instances )
 {
-  VkCommandBuffer cmd =
-    _VK->in_flight_frames[_VK->in_flight_frame_idx].command_buffer;
+  GFX_ASSERT(
+    _VK->current_pipeline && "use_pipeline must be called before draw" );
+
+  const uint32_t frame     = _VK->in_flight_frame_idx;
+  VkCommandBuffer cmd      = _VK->in_flight_frames[frame].command_buffer;
+  const _gfx_pipeline_t *p = _VK->current_pipeline;
+  const _gfx_shader_t *sh  = p->shader;
+
+  GFX_ASSERT( sh );
+
+  // Bind descriptor sets if the shader has any. The sets were allocated
+  // and pre-pointed at the rings during _gfx_vk_create_shader, so we
+  // just hand over the right frame's slice plus the dynamic offsets we
+  // accumulated from use_uniforms calls.
+  if ( sh->num_set_layouts > 0 )
+  {
+    VkPipelineBindPoint bindpoint = p->is_compute
+                                      ? VK_PIPELINE_BIND_POINT_COMPUTE
+                                      : VK_PIPELINE_BIND_POINT_GRAPHICS;
+
+    vkCmdBindDescriptorSets( cmd, bindpoint, sh->pipeline_layout,
+      0,                                            // first set
+      sh->num_set_layouts,                          // set count
+      &sh->frame_sets[frame * sh->num_set_layouts], // sets for this frame
+      _VK->in_flight_frames[frame].pending_dynamic_offset_count,
+      _VK->in_flight_frames[frame].pending_dynamic_offsets );
+  }
 
   vkCmdDraw( cmd, num_elements, num_instances, base_element, base_instance );
+
+  // Each draw consumes its pending offsets. The next use_uniforms cycle
+  // starts fresh.
+  _VK->in_flight_frames[frame].pending_dynamic_offset_count = 0;
 }
 
 // void _gfx_vk_begin_pass( const gfx_pass *pass )
@@ -2639,7 +2908,9 @@ void _gfx_vk_init_backend( const gfx_platform_environment_t *e )
   _gfx_vk_create_logical_device();
   _gfx_vk_create_swapchain( e );
   _gfx_vk_create_vma_allocator();
-  _gfx_vk_create_in_flight_frame_data();
+  _gfx_vk_create_sync_objects();
+  _gfx_vk_create_command_objects();
+  _gfx_vk_create_frame_uniform_rings();
 }
 
 void _gfx_vk_shut_backend( void )
@@ -2648,7 +2919,9 @@ void _gfx_vk_shut_backend( void )
   GFX_ASSERT( _VK->logical_device != VK_NULL_HANDLE );
   vkDeviceWaitIdle( _VK->logical_device );
 
-  _gfx_vk_destroy_in_flight_frame_data();
+  _gfx_vk_destroy_frame_uniform_rings();
+  _gfx_vk_destroy_command_objects();
+  _gfx_vk_destroy_sync_objects();
   _gfx_vk_destroy_swapchain();
 
   _gfx_vk_diagnose_vma_leaks();

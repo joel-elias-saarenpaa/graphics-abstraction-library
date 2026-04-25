@@ -46,12 +46,14 @@ int main( int argc, char **argv )
     previous_time       = current_time;
 
     _gfx_platform_begin_frame();
+    _gfx_rendering_begin_frame();
 
     if ( cfg.frame )
     {
       cfg.frame( dt );
     }
 
+    _gfx_rendering_end_frame();
     _gfx_platform_end_frame();
 
     if ( _gfx_plaform_should_quit() || IS_QUIT_REQUESTED )

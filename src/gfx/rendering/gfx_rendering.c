@@ -393,19 +393,20 @@ void gfx_use_graphics_bindings( const gfx_graphics_bindings *binds )
 #endif
 }
 
-void gfx_use_uniforms(
-  const int uniform_block_slot, const void *data, size_t size )
+void gfx_use_uniforms( const gfx_uniforms *uniforms )
 {
-  GFX_UNUSED( uniform_block_slot );
-  GFX_UNUSED( data );
-  GFX_UNUSED( size );
-  GFX_ASSERT( uniform_block_slot >= 0 ||
-              uniform_block_slot < GFX_MAX_UNIFORMBLOCK_BINDSLOTS );
-  GFX_ASSERT( data );
+  GFX_UNUSED( uniforms );
+  GFX_ASSERT( uniforms );
+  // GFX_UNUSED( uniform_block_slot );
+  // GFX_UNUSED( data );
+  // GFX_UNUSED( size );
+  // GFX_ASSERT( uniform_block_slot >= 0 ||
+  //             uniform_block_slot < GFX_MAX_UNIFORMBLOCK_BINDSLOTS );
+  // GFX_ASSERT( data );
 
 #if defined( GFX_OPENGL )
 #elif defined( GFX_VULKAN )
-  // _gfx_vk_use_uniforms()
+  _gfx_vk_use_uniforms( uniforms );
 #endif
 }
 
@@ -578,6 +579,23 @@ void _gfx_debug_alive_resources( void )
       total );
   }
 }
+
+void _gfx_rendering_begin_frame( void )
+{
+#if defined( GFX_OPENGL )
+#elif defined( GFX_VULKAN )
+  _gfx_vk_rendering_begin_frame();
+#endif
+}
+
+void _gfx_rendering_end_frame( void )
+{
+#if defined( GFX_OPENGL )
+#elif defined( GFX_VULKAN )
+  _gfx_vk_rendering_end_frame();
+#endif
+}
+
 void _gfx_init_rendering( const gfx_platform_environment_t *e )
 {
   _gfx_create_mem_pools();

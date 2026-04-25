@@ -42,6 +42,15 @@ enum class DescriptorKind
   InputAttachment,
 };
 
+struct UniformMemberInfo
+{
+  std::string name;      // "mvp"
+  std::string glsl_type; // "mat4", "vec3", "float", etc.
+  uint32_t offset;       // bytes from start of block
+  uint32_t size;         // bytes (per element if array)
+  uint32_t array_count;  // 1 if non-array
+};
+
 struct DescriptorBindingInfo
 {
   std::string name;
@@ -52,6 +61,9 @@ struct DescriptorBindingInfo
   uint32_t stage_mask; // bit flags: 1<<Vertex | 1<<Fragment | 1<<Compute
   // optional, useful for UBOs/SSBOs:
   uint32_t block_size; // 0 for image/sampler resources
+
+  // Only populated for UniformBuffer / StorageBuffer
+  std::vector<UniformMemberInfo> members;
 };
 
 struct PushConstantInfo
