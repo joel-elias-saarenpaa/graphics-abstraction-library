@@ -15,9 +15,9 @@ typedef struct {
 } vertex;
 
 const vertex tri_verts[] = {
-  { .pos = { 0.0f, -0.5f, 0.5f }, .col = { 1.0f, 0.0f, 0.0f, 1.0f } },
-  { .pos = { 0.5f, 0.5f, 0.5f }, .col = { 0.0f, 1.0f, 0.0f, 1.0f } },
-  { .pos = { -0.5f, 0.5f, 0.5f }, .col = { 0.0f, 0.0f, 1.0f, 1.0f } },
+  { .pos = { 0.0f, -0.333f, 0.0f }, .col = { 1.0f, 0.0f, 0.0f, 1.0f } },
+  { .pos = { 0.5f, 0.333f, 0.0f }, .col = { 0.0f, 1.0f, 0.0f, 1.0f } },
+  { .pos = { -0.5f, 0.333f, 0.0f }, .col = { 0.0f, 0.0f, 1.0f, 1.0f } },
 };
 
 typedef struct {
@@ -101,10 +101,8 @@ static mat44_t calculate_mvp( vec3_t cam_pos, vec3_t forward, vec3_t up,
   mat44_t cam_proj =
     mat44_ortho_rh( view_width, view_height, clip_near, clip_far );
 
-  mat44_t model = mat44_identity();
-  model = mat44_mul_mat44( mat44_rotation_axis( forward, time ), model );
-
-  mat44_t mvp = mat44_mul_mat44( mat44_mul_mat44( cam_view, model ), cam_proj );
+  mat44_t model = mat44_rotation_axis( up, time );
+  mat44_t mvp = mat44_mul_mat44( mat44_mul_mat44( model, cam_view ), cam_proj );
 
   return mvp;
 }
@@ -136,7 +134,7 @@ static void frame( const float dt ) {
 
   gfx_use_pipeline( &app->render_pipeline );
 
-  gfx_use_graphics_bindings( &( gfx_graphics_bindings ){
+  gfx_bind_geometry_buffers( &( gfx_geometry_buffer_binds ){
     .vertex_buffers[0] = app->triangle_vertex_buffer,
   } );
 
@@ -158,11 +156,6 @@ static void frame( const float dt ) {
 
 static void shut() {
   assert( app );
-
-  gfx_destroy_pipeline( &app->render_pipeline );
-  gfx_destroy_shader( &app->triangle_shader );
-  gfx_destroy_buffer( &app->triangle_vertex_buffer );
-
   free( app );
 }
 
