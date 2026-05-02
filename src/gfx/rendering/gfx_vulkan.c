@@ -237,6 +237,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL _gfx_vk_debug_callback(
 
   return VK_FALSE;
 }
+
 // Helpers
 
 static inline VkDeviceSize _gfx_vk_align_up( VkDeviceSize value,
@@ -603,6 +604,62 @@ VkVertexInputRate _gfx_vk_vertex_step( gfx_vertex_step step ) {
   return VK_VERTEX_INPUT_RATE_VERTEX;
 }
 
+static VkFilter _gfx_vk_filter( gfx_filter f ) {
+  switch ( f ) {
+  case GFX_FILTER_NEAREST:
+    return VK_FILTER_NEAREST;
+  case GFX_FILTER_LINEAR:
+    return VK_FILTER_LINEAR;
+  }
+  return VK_FILTER_LINEAR;
+}
+
+static VkSamplerMipmapMode _gfx_vk_mipmap_mode( gfx_filter f ) {
+  switch ( f ) {
+  case GFX_FILTER_NEAREST:
+    return VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  case GFX_FILTER_LINEAR:
+    return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  }
+  return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+}
+
+static VkSamplerAddressMode _gfx_vk_wrap( gfx_wrap w ) {
+  switch ( w ) {
+  case GFX_WRAP_REPEAT:
+    return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  case GFX_WRAP_CLAMP_TO_EDGE:
+    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  case GFX_WRAP_CLAMP_TO_BORDER:
+    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  case GFX_WRAP_MIRRORED_REPEAT:
+    return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+  }
+  return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+}
+
+static VkCompareOp _gfx_vk_compare_op( gfx_compare_func f ) {
+  switch ( f ) {
+  case GFX_COMPARE_NEVER:
+    return VK_COMPARE_OP_NEVER;
+  case GFX_COMPARE_LESS:
+    return VK_COMPARE_OP_LESS;
+  case GFX_COMPARE_EQUAL:
+    return VK_COMPARE_OP_EQUAL;
+  case GFX_COMPARE_LEQUAL:
+    return VK_COMPARE_OP_LESS_OR_EQUAL;
+  case GFX_COMPARE_GREATER:
+    return VK_COMPARE_OP_GREATER;
+  case GFX_COMPARE_NEQUAL:
+    return VK_COMPARE_OP_NOT_EQUAL;
+  case GFX_COMPARE_GEQUAL:
+    return VK_COMPARE_OP_GREATER_OR_EQUAL;
+  case GFX_COMPARE_ALWAYS:
+    return VK_COMPARE_OP_ALWAYS;
+  }
+  return VK_COMPARE_OP_ALWAYS;
+}
+
 // Resource Creation
 
 _gfx_image_t *_gfx_vk_create_image( _gfx_image_t *image,
@@ -821,39 +878,43 @@ void _gfx_vk_destroy_view( _gfx_view_t *view ) {
 
 _gfx_sampler_t *_gfx_vk_create_sampler( _gfx_sampler_t *sampler,
                                         const gfx_sampler_desc *desc ) {
+  VkBool32 anisotropy_enable = VK_FALSE;
+  float max_anisotropy = 1.0f;
+  if ( desc->max_anistropy > 1 ) {
+    float device_max =
+      _VK->physical_device_properties.limits.maxSamplerAnisotropy;
+    max_anisotropy = (float)desc->max_anistropy > device_max
+                       ? device_max
+                       : (float)desc->max_anistropy;
+    anisotropy_enable = VK_TRUE;
+  }
+
+  VkBool32 compare_enable =
+    desc->tex_compare != GFX_COMPARE_ALWAYS ? VK_TRUE : VK_FALSE;
+
   VkSamplerCreateInfo samplerInfo = { 0 };
   samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-  samplerInfo.magFilter = VK_FILTER_LINEAR;
-  samplerInfo.minFilter = VK_FILTER_LINEAR;
-
-  samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-  samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-  samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-
-  // samplerInfo.anisotropyEnable = VK_TRUE;
-  // samplerInfo.maxAnisotropy = ? ? ? ;
-
-  // samplerInfo.maxAnisotropy = properties.limits.maxSamplerAnisotropy;
-
+  samplerInfo.magFilter = _gfx_vk_filter( desc->mag_filter );
+  samplerInfo.minFilter = _gfx_vk_filter( desc->min_filter );
+  samplerInfo.mipmapMode = _gfx_vk_mipmap_mode( desc->mipmap_filter );
+  samplerInfo.addressModeU = _gfx_vk_wrap( desc->wrap_u );
+  samplerInfo.addressModeV = _gfx_vk_wrap( desc->wrap_v );
+  samplerInfo.addressModeW = _gfx_vk_wrap( desc->wrap_w );
+  samplerInfo.anisotropyEnable = anisotropy_enable;
+  samplerInfo.maxAnisotropy = max_anisotropy;
   samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
-
   samplerInfo.unnormalizedCoordinates = VK_FALSE;
-
-  samplerInfo.compareEnable = VK_FALSE;
-  samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
-
-  samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  samplerInfo.compareEnable = compare_enable;
+  samplerInfo.compareOp = _gfx_vk_compare_op( desc->tex_compare );
   samplerInfo.mipLodBias = 0.0f;
-  samplerInfo.minLod = 0.0f;
-  samplerInfo.maxLod = 0.0f;
+  samplerInfo.minLod = desc->min_lod;
+  samplerInfo.maxLod = desc->max_lod;
 
   VkResult result = vkCreateSampler( _VK->logical_device, &samplerInfo, NULL,
                                      &sampler->vk_sampler );
   GFX_ASSERT( result == VK_SUCCESS );
-
   return sampler;
 }
-
 void _gfx_vk_destroy_sampler( _gfx_sampler_t *sampler ) {
   GFX_ASSERT( sampler );
   GFX_ASSERT( sampler->vk_sampler != VK_NULL_HANDLE );
