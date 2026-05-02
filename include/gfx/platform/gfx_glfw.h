@@ -1,11 +1,11 @@
 #ifndef GFX_GLFW_H_
 #define GFX_GLFW_H_
 
-#include "gfx_time.h"
 #include "gfx_common.h"
 #include "gfx_logging.h"
-#include "platform/gfx_keys.h"
+#include "gfx_time.h"
 #include "platform/gfx_events.h"
+#include "platform/gfx_keys.h"
 #include "platform/gfx_platform.h"
 
 #if defined( GFX_OPENGL )
@@ -18,17 +18,14 @@
 
 #include <GLFW/glfw3.h>
 
-typedef struct
-{
+typedef struct {
   GLFWwindow *window;
 } _gfx_glfw_state_t;
 
 static _gfx_glfw_state_t *_GFX_GLFW_STATE;
 
-gfx_key_t _gfx_glfw_key_from_glfw( int glfw_key )
-{
-  switch ( glfw_key )
-  {
+gfx_key_t _gfx_glfw_key_from_glfw( int glfw_key ) {
+  switch ( glfw_key ) {
   // letters
   case GLFW_KEY_A:
     return KEY_A;
@@ -260,10 +257,8 @@ gfx_key_t _gfx_glfw_key_from_glfw( int glfw_key )
   }
 }
 
-int _gfx_glfw_key_to_glfw( gfx_key_t key )
-{
-  switch ( key )
-  {
+int _gfx_glfw_key_to_glfw( gfx_key_t key ) {
+  switch ( key ) {
   case KEY_A:
     return GLFW_KEY_A;
   case KEY_B:
@@ -487,8 +482,7 @@ int _gfx_glfw_key_to_glfw( gfx_key_t key )
   }
 }
 
-int _gfx_glfw_mods_to_glfw( int mods )
-{
+int _gfx_glfw_mods_to_glfw( int mods ) {
   int out = 0;
   if ( mods & MOD_SHIFT )
     out |= GLFW_MOD_SHIFT;
@@ -505,8 +499,7 @@ int _gfx_glfw_mods_to_glfw( int mods )
   return out;
 }
 
-int _gfx_glfw_mods_from_glfw( int glfw_mods )
-{
+int _gfx_glfw_mods_from_glfw( int glfw_mods ) {
   int out = 0;
   if ( glfw_mods & GLFW_MOD_SHIFT )
     out |= MOD_SHIFT;
@@ -523,40 +516,35 @@ int _gfx_glfw_mods_from_glfw( int glfw_mods )
   return out;
 }
 
-static void _gfx_glfw_error_callback( int error, const char *description )
-{
+static void _gfx_glfw_error_callback( int error, const char *description ) {
   _GFX_LOG_ERR( "GLFW error: %i, %s\n", error, description );
 }
 
-static void _gfx_glfw_key_callback(
-  GLFWwindow *w, int glfw_key, int sc, int action, int glfw_mods )
-{
+static void _gfx_glfw_key_callback( GLFWwindow *w, int glfw_key, int sc,
+                                    int action, int glfw_mods ) {
   GFX_UNUSED( w );
   GFX_UNUSED( sc );
   GFX_UNUSED( action );
   GFX_UNUSED( glfw_mods );
   GFX_ASSERT( w );
 
-  gfx_event_t e = {
-        .type = (action == GLFW_PRESS) ? EVENT_KEY_DOWN : EVENT_KEY_UP,
-        .timestamp = time_now(),
-        .key = {
-            .type = _gfx_glfw_key_from_glfw(glfw_key),
-            .mods = _gfx_glfw_mods_from_glfw(glfw_mods),
-            .repeat = (action == GLFW_REPEAT),
-        }
-    };
+  gfx_event_t e = { .type =
+                      ( action == GLFW_PRESS ) ? EVENT_KEY_DOWN : EVENT_KEY_UP,
+                    .timestamp = time_now(),
+                    .key = {
+                      .type = _gfx_glfw_key_from_glfw( glfw_key ),
+                      .mods = _gfx_glfw_mods_from_glfw( glfw_mods ),
+                      .repeat = ( action == GLFW_REPEAT ),
+                    } };
 
-  if ( !_gfx_event_queue_push( &e ) )
-  {
+  if ( !_gfx_event_queue_push( &e ) ) {
     _GFX_LOG_WARN( "PLATFORM EVENT QUEUE IS FULL" );
   }
 }
 
 #if defined( GFX_VULKAN )
 
-VkSurfaceKHR _gfx_glfw_get_vk_surface( VkInstance i )
-{
+VkSurfaceKHR _gfx_glfw_get_vk_surface( VkInstance i ) {
   VkSurfaceKHR surface;
   VkResult result =
     glfwCreateWindowSurface( i, _GFX_GLFW_STATE->window, NULL, &surface );
@@ -566,9 +554,8 @@ VkSurfaceKHR _gfx_glfw_get_vk_surface( VkInstance i )
 
 #endif
 
-gfx_platform_environment_t _gfx_glfw_platform_init(
-  const char *title, uint32_t width, uint32_t height )
-{
+gfx_platform_environment_t
+_gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
   GFX_ASSERT( !_GFX_GLFW_STATE );
   GFX_ASSERT( title );
   GFX_ASSERT( width > 0 );
@@ -584,13 +571,15 @@ gfx_platform_environment_t _gfx_glfw_platform_init(
   glfwSetErrorCallback( _gfx_glfw_error_callback );
   glfwInit();
 
+  glfwWindowHint( GLFW_CLIENT_API, GLFW_NO_API );
+
 #if defined( GFX_OPENGL )
   GFX_ASSERT( _GFX_GLFW_GL_INITIALIZED );
   glfwWindowHint( GLFW_CONTEXT_VERSION_MAJOR, 4 );
   glfwWindowHint( GLFW_CONTEXT_VERSION_MINOR, 6 );
   glfwWindowHint( GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE );
 #elif defined( GFX_VULKAN )
-  glfwWindowHint( GLFW_CLIENT_API, GLFW_NO_API );
+  glfwWindowHint( GLFW_VISIBLE, GLFW_FALSE );
 
   // Because handling resized windows takes special care that we'll look into
   // later, disable it for now with another window hint call:
@@ -612,14 +601,12 @@ gfx_platform_environment_t _gfx_glfw_platform_init(
   glfwSwapInterval( 1 );
 #elif defined( GFX_VULKAN )
   e.get_vk_surface = _gfx_glfw_get_vk_surface;
-
 #endif
 
   return e;
 }
 
-void _gfx_glfw_platform_begin_frame()
-{
+void _gfx_glfw_platform_begin_frame() {
   GFX_ASSERT( _GFX_GLFW_STATE );
 #if defined( GFX_OPENGL )
   glfwMakeContextCurrent( window );
@@ -628,8 +615,7 @@ void _gfx_glfw_platform_begin_frame()
 #endif
 }
 
-void _gfx_glfw_platform_end_frame()
-{
+void _gfx_glfw_platform_end_frame() {
   GFX_ASSERT( _GFX_GLFW_STATE );
 #if defined( GFX_OPENGL )
   glfwSwapBuffers( _GFX_GLFW_STATE->window );
@@ -638,17 +624,20 @@ void _gfx_glfw_platform_end_frame()
 #endif
 }
 
-void _gfx_glfw_platform_shut( void )
-{
+void _gfx_glfw_platform_shut( void ) {
   GFX_ASSERT( _GFX_GLFW_STATE );
   glfwTerminate();
   GFX_FREE( _GFX_GLFW_STATE );
 }
 
-bool _gfx_glfw_plaform_should_quit( void )
-{
+bool _gfx_glfw_plaform_should_quit( void ) {
   GFX_ASSERT( _GFX_GLFW_STATE );
   return glfwWindowShouldClose( _GFX_GLFW_STATE->window );
+}
+
+void gfx_glfw_platform_show_window( void ) {
+  GFX_ASSERT( _GFX_GLFW_STATE );
+  glfwShowWindow( _GFX_GLFW_STATE->window );
 }
 
 #endif // GFX_GLFW_H_

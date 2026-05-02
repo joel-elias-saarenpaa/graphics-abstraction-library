@@ -7,8 +7,7 @@ typedef void ( *init_fn )();
 typedef void ( *frame_fn )( const float dt );
 typedef void ( *shut_fn )();
 
-typedef struct
-{
+typedef struct {
   const char *title;
   uint32_t width;
   uint32_t height;

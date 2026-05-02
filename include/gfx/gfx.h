@@ -6,8 +6,8 @@
 #ifndef GFX_H_
 #define GFX_H_
 
-#include "gfx_common.h"
 #include "app/gfx_app.h"
+#include "gfx_common.h"
 #include "platform/gfx_platform.h"
 #include "rendering/gfx_rendering.h"
 

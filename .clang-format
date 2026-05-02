@@ -1,42 +1,43 @@
 BasedOnStyle: LLVM
-# Indentation
+# # Indentation
 IndentWidth: 2
 TabWidth: 2
 UseTab: Never
 ContinuationIndentWidth: 2
-# Braces — Allman for code, attached for initializers
-BreakBeforeBraces: Custom
-BraceWrapping:
-  AfterCaseLabel: true
-  AfterClass: true
-  AfterControlStatement: Always
-  AfterEnum: true
-  AfterFunction: true
-  AfterNamespace: true
-  AfterStruct: true
-  AfterUnion: true
-  AfterExternBlock: true
-  BeforeCatch: true
-  BeforeElse: true
-  BeforeWhile: true
-  IndentBraces: false
-  SplitEmptyFunction: true
-  SplitEmptyRecord: true
-# Single-line collapsing
-AllowShortIfStatementsOnASingleLine: false
-AllowShortBlocksOnASingleLine: false
-AllowShortFunctionsOnASingleLine: None
-AllowShortCaseLabelsOnASingleLine: false
-AllowShortEnumsOnASingleLine: false
-# Alignment
-AlignAfterOpenBracket: DontAlign
-AlignConsecutiveAssignments: Consecutive
-AlignArrayOfStructures: Left
-# Braced lists
-Cpp11BracedListStyle: false
-# Spaces
+# # Braces — Allman for code, attached for initializers
+# BreakBeforeBraces: Custom
+# BraceWrapping:
+#   AfterCaseLabel: true
+#   AfterClass: true
+#   AfterControlStatement: Always
+#   AfterEnum: true
+#   AfterFunction: true
+#   AfterNamespace: true
+#   AfterStruct: true
+#   AfterUnion: true
+#   AfterExternBlock: true
+#   BeforeCatch: true
+#   BeforeElse: true
+#   BeforeWhile: true
+#   IndentBraces: false
+#   SplitEmptyFunction: true
+#   SplitEmptyRecord: true
+# # Single-line collapsing
+# AllowShortIfStatementsOnASingleLine: false
+# AllowShortBlocksOnASingleLine: false
+# AllowShortFunctionsOnASingleLine: None
+# AllowShortCaseLabelsOnASingleLine: false
+# AllowShortEnumsOnASingleLine: false
+# # Alignment
+# AlignAfterOpenBracket: DontAlign
+# AlignConsecutiveAssignments: Consecutive
+# AlignArrayOfStructures: Left
+# # Braced lists
+# Cpp11BracedListStyle: false
+# # Spaces
 SpacesInParentheses: true
-# Constructors
-ConstructorInitializerAllOnOneLineOrOnePerLine: true
-# Includes
-SortIncludes: false
+
+# # Constructors
+# ConstructorInitializerAllOnOneLineOrOnePerLine: true
+# # Includes
+# SortIncludes: false

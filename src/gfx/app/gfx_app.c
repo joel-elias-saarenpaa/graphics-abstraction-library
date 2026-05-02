@@ -3,17 +3,17 @@
 #include "gfx_time.h"
 
 #include "app/gfx_app.h"
-#include "platform/gfx_platform.h"
 #include "platform/gfx_events.h"
+#include "platform/gfx_platform.h"
 #include "rendering/gfx_rendering.h"
 
 static bool IS_QUIT_REQUESTED = false;
+static bool IS_INITIAL_FRAME = true;
 
 // User must implement
 extern gfx_app_config_t gfx_app_main( int argc, char **argv );
 
-int main( int argc, char **argv )
-{
+int main( int argc, char **argv ) {
   gfx_app_config_t cfg = gfx_app_main( argc, argv );
 
   _gfx_event_queue_init();
@@ -33,37 +33,37 @@ int main( int argc, char **argv )
   GFX_ASSERT( 0 );
 #endif
 
-  if ( cfg.init )
-  {
+  if ( cfg.init ) {
     cfg.init();
   }
 
   double previous_time = time_now();
-  while ( true )
-  {
+  while ( true ) {
     double current_time = time_now();
-    float dt            = (float)( current_time - previous_time );
-    previous_time       = current_time;
+    float dt = (float)( current_time - previous_time );
+    previous_time = current_time;
 
     _gfx_platform_begin_frame();
     _gfx_rendering_begin_frame();
 
-    if ( cfg.frame )
-    {
+    if ( cfg.frame ) {
       cfg.frame( dt );
     }
 
     _gfx_rendering_end_frame();
     _gfx_platform_end_frame();
 
-    if ( _gfx_plaform_should_quit() || IS_QUIT_REQUESTED )
-    {
+    if ( _gfx_plaform_should_quit() || IS_QUIT_REQUESTED ) {
       break;
+    }
+
+    if ( IS_INITIAL_FRAME ) {
+      gfx_platform_show_window();
+      IS_INITIAL_FRAME = false;
     }
   }
 
-  if ( cfg.shut )
-  {
+  if ( cfg.shut ) {
     cfg.shut();
   }
 
@@ -74,7 +74,4 @@ int main( int argc, char **argv )
   exit( EXIT_SUCCESS );
 }
 
-void gfx_request_quit( void )
-{
-  IS_QUIT_REQUESTED = true;
-}
+void gfx_request_quit( void ) { IS_QUIT_REQUESTED = true; }
