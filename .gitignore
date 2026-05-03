@@ -1,6 +1,7 @@
 # Build directories
 /build/
 /cmake-build-*/
+/vckpkg_installed
 
 # CMake generated files
 CMakeCache.txt

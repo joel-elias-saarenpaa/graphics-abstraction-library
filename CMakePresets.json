@@ -7,93 +7,178 @@
   },
   "configurePresets": [
     {
-      "name": "debug-ninja-clang",
+      "name": "base-ninja-clang",
+      "hidden": true,
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/Debug",
       "cacheVariables": {
-      "CMAKE_EXPORT_COMPILE_COMMANDS": "YES", 		
-      "CMAKE_BUILD_TYPE": "Debug",
-      "CMAKE_C_COMPILER": "clang",
-      "CMAKE_CXX_COMPILER": "clang++",
-      "CMAKE_C_FLAGS": "-g -mavx -O0 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter",
-      "CMAKE_CXX_FLAGS": "-g -mavx -O0 -Wall -Wextra -fno-omit-frame-pointer -Wunused-parameter"
+        "CMAKE_MAKE_PROGRAM": "ninja",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "YES",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_COMPILER_LAUNCHER": "ccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
+        "CMAKE_EXE_LINKER_FLAGS": "-fuse-ld=lld",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fuse-ld=lld",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
+        "VCPKG_MANIFEST_INSTALL": false,
+        "CMAKE_COLOR_DIAGNOSTICS": "ON"
       }
     },
     {
-      "name": "release-ninja-clang",
+      "name": "base-debug-ninja-clang",
+      "hidden": true,
+      "inherits": "base-ninja-clang",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-O0 -g -Xclang -gcodeview",
+        "CMAKE_C_FLAGS": "-O0 -g -Xclang -gcodeview"
+      }
+    },
+    {
+      "name": "base-release-ninja-clang",
+      "hidden": true,
+      "inherits": "base-ninja-clang",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+        "CMAKE_CXX_FLAGS": "-O3 -flto=thin -march=native",
+        "CMAKE_C_FLAGS": "-O3 -flto=thin -march=native"
+      }
+    },
+    {
+      "name": "debug-opengl",
+      "inherits": "base-debug-ninja-clang",
+      "binaryDir": "${sourceDir}/build/Debug-OpenGL",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
+      }
+    },
+    {
+      "name": "debug-vulkan",
+      "inherits": "base-debug-ninja-clang",
+      "binaryDir": "${sourceDir}/build/Debug-Vulkan",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
+      }
+    },
+    {
+      "name": "release-opengl",
+      "inherits": "base-release-ninja-clang",
+      "binaryDir": "${sourceDir}/build/Release-OpenGL",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
+      }
+    },
+    {
+      "name": "release-vulkan",
+      "inherits": "base-release-ninja-clang",
+      "binaryDir": "${sourceDir}/build/Release-Vulkan",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
+      }
+    },
+    {
+      "name": "fast-vcpkg",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/Release",
+      "inherits": "base-ninja-clang",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "toolset": {
+        "value": "host=x64",
+        "strategy": "external"
+      },
       "cacheVariables": {
-      "CMAKE_EXPORT_COMPILE_COMMANDS": "YES",
-      "CMAKE_BUILD_TYPE": "Release",
-      "CMAKE_C_COMPILER": "clang",
-      "CMAKE_CXX_COMPILER": "clang++",
-      "CMAKE_C_FLAGS": "-O3 -march=native -flto -mavx -DNDEBUG",
-      "CMAKE_CXX_FLAGS": "-O3 -march=native -flto -mavx -DNDEBUG"
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_APPLOCAL_DEPS": "ON",
+        "CMAKE_EXE_LINKER_FLAGS": "",
+        "CMAKE_SHARED_LINKER_FLAGS": ""
       }
     },
     {
-      "name": "vs-debug-18-2026",
-      "generator": "Visual Studio 18 2026",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/VS/Debug",
+      "name": "fast-debug-opengl",
+      "inherits": "fast-vcpkg",
+      "binaryDir": "${sourceDir}/build/Debug-OpenGL",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
       }
     },
     {
-      "name": "vs-release-18-2026",
-      "generator": "Visual Studio 18 2026",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/VS/Release",
+      "name": "fast-debug-vulkan",
+      "inherits": "fast-vcpkg",
+      "binaryDir": "${sourceDir}/build/Debug-Vulkan",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-     }
-    },
-	{
-      "name": "vs-debug-17-2022",
-      "generator": "Visual Studio 17 2022",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/VS/Debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
       }
     },
     {
-      "name": "vs-release-17-2022",
-      "generator": "Visual Studio 17 2022",
-      "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/VS/Release",
+      "name": "fast-release-opengl",
+      "inherits": "fast-vcpkg",
+      "binaryDir": "${sourceDir}/build/Release-OpenGL",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-     }
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
+      }
+    },
+    {
+      "name": "fast-release-vulkan",
+      "inherits": "fast-vcpkg",
+      "binaryDir": "${sourceDir}/build/Release-Vulkan",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
+      }
     }
   ],
   "buildPresets": [
     {
-      "name": "debug-clang",
-      "configurePreset": "debug-ninja-clang"
+      "name": "debug-opengl",
+      "configurePreset": "debug-opengl",
+      "jobs": 0
     },
     {
-      "name": "release-clang",
-      "configurePreset": "release-ninja-clang"
+      "name": "debug-vulkan",
+      "configurePreset": "debug-vulkan",
+      "jobs": 0
     },
     {
-      "name": "debug-vs-2026",
-      "configurePreset": "vs-debug-18-2026"
+      "name": "release-opengl",
+      "configurePreset": "release-opengl",
+      "jobs": 0
     },
     {
-      "name": "release-vs-2026",
-      "configurePreset": "vs-release-18-2026"
-    },
-	  {
-      "name": "debug-vs-2022",
-      "configurePreset": "vs-debug-17-2022"
+      "name": "release-vulkan",
+      "configurePreset": "release-vulkan",
+      "jobs": 0
     },
     {
-      "name": "release-vs-2022",
-      "configurePreset": "vs-release-17-2022"
+      "name": "fast-debug-opengl",
+      "configurePreset": "fast-debug-opengl",
+      "jobs": 0
+    },
+    {
+      "name": "fast-debug-vulkan",
+      "configurePreset": "fast-debug-vulkan",
+      "jobs": 0
+    },
+    {
+      "name": "fast-release-opengl",
+      "configurePreset": "fast-release-opengl",
+      "jobs": 0
+    },
+    {
+      "name": "fast-release-vulkan",
+      "configurePreset": "fast-release-vulkan",
+      "jobs": 0
     }
   ]
 }
-

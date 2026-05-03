@@ -223,6 +223,15 @@ typedef enum {
   GFX_STORE_ACTION_INVALIDATE,
 } gfx_store_action;
 
+typedef struct {
+  const char *name;
+  uint32_t binding;
+  gfx_descriptor_type type;
+  uint32_t count;
+  uint32_t stage_flags;
+  uint32_t block_size;
+} gfx_gl_binding;
+
 // API Definitions - Structs
 
 // Resource Handles
@@ -471,6 +480,7 @@ typedef struct {
     const gfx_vertex_attribute *attrs;
     uint32_t num_attrs;
 #if defined( GFX_OPENGL )
+    const char *glsl;
 #elif defined( GFX_VULKAN )
     const uint32_t *spirv;
     uint32_t spirv_size;
@@ -478,6 +488,7 @@ typedef struct {
   } vs;
   struct {
 #if defined( GFX_OPENGL )
+    const char *glsl;
 #elif defined( GFX_VULKAN )
     const uint32_t *spirv;
     uint32_t spirv_size;
@@ -485,17 +496,22 @@ typedef struct {
   } fs;
   struct {
 #if defined( GFX_OPENGL )
+    const char *glsl;
 #elif defined( GFX_VULKAN )
     const uint32_t *spirv;
     uint32_t spirv_size;
 #endif
   } cs;
 
-  // Program-level resource interface (merged across stages)
+#if defined( GFX_VULKAN )
   const gfx_descriptor_set *sets;
   uint32_t num_sets;
-
   gfx_push_constant_range push_constant; // size=0 means none
+#elif defined( GFX_OPENGL )
+  const gfx_gl_binding *gl_bindings;
+  uint32_t num_gl_bindings;
+#endif
+
 } gfx_shader_desc;
 
 typedef struct {
@@ -664,19 +680,12 @@ gfx_view gfx_get_swapchain_view( void );
 void gfx_begin_render( const gfx_render *pass );
 void gfx_end_render();
 
-// void gfx_begin_swap( const gfx_swap *swap );
-// void gfx_end_swap();
-
 // void gfx_begin_compute( const gfx_compute *compute );
 // void gfx_end_compute( const gfx_compute *compute );
 
-void gfx_use_pipeline( const gfx_pipeline *pipeline );
-
-void gfx_use_image_sampler( const gfx_image_binding *bind );
-
 void gfx_bind_geometry_buffers( const gfx_geometry_buffer_binds *binds );
-
-// void gfx_use_graphics_bindings( const gfx_graphics_bindings *binds );
+void gfx_use_pipeline( const gfx_pipeline *pipeline );
+void gfx_use_image_sampler( const gfx_image_binding *bind );
 
 void gfx_use_uniforms( const gfx_uniforms *uniforms );
 void gfx_dispatch( int num_groups_x, int num_groups_y, int num_groups_z );

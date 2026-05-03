@@ -10,10 +10,10 @@
 #endif
 
 typedef struct {
+#if defined( GFX_VULKAN )
   uint32_t width;
   uint32_t height;
 
-#if defined( GFX_VULKAN )
   VkSurfaceKHR ( *get_vk_surface )( VkInstance );
 #endif
 } gfx_platform_environment_t;

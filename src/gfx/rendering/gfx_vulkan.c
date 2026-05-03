@@ -1,6 +1,8 @@
 #ifndef GFX_VULKAN_H_
 #define GFX_VULKAN_H_
 
+#if defined( GFX_VULKAN )
+
 #include "gfx_logging.h"
 #include "rendering/gfx_rendering.h"
 
@@ -3318,5 +3320,7 @@ void _gfx_vk_shut_backend( void ) {
   GFX_FREE( _VK );
   _VK = NULL;
 }
+
+#endif // GFX_VULKAN
 
 #endif // GFX_VULKAN_H_

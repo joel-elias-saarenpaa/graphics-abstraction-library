@@ -4,39 +4,39 @@
 #       RENDERER <VULKAN|OPENGL|D3D11|METAL>
 #   )
 function(gfx_set_backend TARGET)
-    cmake_parse_arguments(ARG "" "PLATFORM;RENDERER" "" ${ARGN})
+  cmake_parse_arguments(ARG "" "PLATFORM;RENDERER" "" ${ARGN})
 
-    if(NOT ARG_PLATFORM)
-        message(FATAL_ERROR "gfx_set_backend(${TARGET}): PLATFORM is required (e.g. GLFW)")
-    endif()
-    if(NOT ARG_RENDERER)
-        message(FATAL_ERROR "gfx_set_backend(${TARGET}): RENDERER is required (e.g. VULKAN, OPENGL, D3D11, METAL)")
-    endif()
+  if(NOT ARG_PLATFORM)
+    message(FATAL_ERROR "gfx_set_backend(${TARGET}): PLATFORM is required (e.g. GLFW)")
+  endif()
+  if(NOT ARG_RENDERER)
+    message(FATAL_ERROR "gfx_set_backend(${TARGET}): RENDERER is required (e.g. VULKAN, OPENGL, D3D11, METAL)")
+  endif()
 
-    # Validate platform
-    set(_valid_platforms GLFW)
-    if(NOT ARG_PLATFORM IN_LIST _valid_platforms)
-        message(FATAL_ERROR
+  # Validate platform
+  set(_valid_platforms GLFW)
+  if(NOT ARG_PLATFORM IN_LIST _valid_platforms)
+    message(FATAL_ERROR
             "gfx_set_backend(${TARGET}): invalid PLATFORM '${ARG_PLATFORM}'. "
             "Must be one of: ${_valid_platforms}")
-    endif()
+  endif()
 
-    # Validate renderer
-    set(_valid_renderers VULKAN OPENGL D3D11 METAL)
-    if(NOT ARG_RENDERER IN_LIST _valid_renderers)
-        message(FATAL_ERROR
+  # Validate renderer
+  set(_valid_renderers VULKAN OPENGL D3D11 METAL)
+  if(NOT ARG_RENDERER IN_LIST _valid_renderers)
+    message(FATAL_ERROR
             "gfx_set_backend(${TARGET}): invalid RENDERER '${ARG_RENDERER}'. "
             "Must be one of: ${_valid_renderers}")
-    endif()
+  endif()
 
-    target_compile_definitions(${TARGET} PRIVATE
+  target_compile_definitions(${TARGET} PRIVATE
         GFX_${ARG_PLATFORM}
         GFX_${ARG_RENDERER}
     )
 endfunction()
 
 function(gfx_compile_shaders TARGET)
-    cmake_parse_arguments(
+  cmake_parse_arguments(
         ARG
         ""
         "OUTPUT_DIR"
@@ -44,30 +44,31 @@ function(gfx_compile_shaders TARGET)
         ${ARGN}
     )
 
-    if(NOT ARG_SHADERS)
-        message(FATAL_ERROR "gfx_compile_shaders: no SHADERS specified")
-    endif()
-    if(NOT ARG_OUTPUT_DIR)
-        message(FATAL_ERROR "gfx_compile_shaders: no OUTPUT_DIR specified")
-    endif()
+  if(NOT ARG_SHADERS)
+    message(FATAL_ERROR "gfx_compile_shaders: no SHADERS specified")
+  endif()
+  if(NOT ARG_OUTPUT_DIR)
+    message(FATAL_ERROR "gfx_compile_shaders: no OUTPUT_DIR specified")
+  endif()
 
-    # Get the gfx_sc executable path
-    set(GFX_SC_EXE "${CMAKE_SOURCE_DIR}/tools/gfx_sc${CMAKE_EXECUTABLE_SUFFIX}")
+  # Get the gfx_sc executable path
+  set(GFX_SC_EXE "${CMAKE_SOURCE_DIR}/tools/gfx_sc${CMAKE_EXECUTABLE_SUFFIX}")
+  # set(GFX_SC_EXE "${GFX_TOOLS_DIR}/$<TARGET_FILE_NAME:gfx_sc>")
 
-    # Get backend from target's compile definitions
-    get_target_property(DEFS ${TARGET} COMPILE_DEFINITIONS)
+  # Get backend from target's compile definitions
+  get_target_property(DEFS ${TARGET} COMPILE_DEFINITIONS)
 
-    set(GFX_SC_LANG "")
-    if("GFX_VULKAN" IN_LIST DEFS)
-        set(GFX_SC_LANG "spirv")
-    elseif("GFX_D3D11" IN_LIST DEFS)
-        set(GFX_SC_LANG "hlsl5")
-    elseif("GFX_METAL" IN_LIST DEFS)
-        set(GFX_SC_LANG "msl")
-    elseif("GFX_OPENGL" IN_LIST DEFS)
-        set(GFX_SC_LANG "glsl430")
-    else()
-        message(FATAL_ERROR
+  set(GFX_SC_LANG "")
+  if("GFX_VULKAN" IN_LIST DEFS)
+    set(GFX_SC_LANG "spirv")
+  elseif("GFX_D3D11" IN_LIST DEFS)
+    set(GFX_SC_LANG "hlsl5")
+  elseif("GFX_METAL" IN_LIST DEFS)
+    set(GFX_SC_LANG "msl")
+  elseif("GFX_OPENGL" IN_LIST DEFS)
+    set(GFX_SC_LANG "glsl460")
+  else()
+    message(FATAL_ERROR
             "gfx_compile_shaders(${TARGET}): No graphics backend specified.\n"
             "\n"
             "You must add exactly ONE backend flag to your target before calling gfx_compile_shaders().\n"
@@ -102,34 +103,34 @@ function(gfx_compile_shaders TARGET)
             "          ${CMAKE_BINARY_DIR}/generated/shaders\n"
             "  )\n"
         )
+  endif()
+
+  file(MAKE_DIRECTORY ${ARG_OUTPUT_DIR})
+
+  foreach(SHADER_PATH ${ARG_SHADERS})
+    if(NOT IS_ABSOLUTE ${SHADER_PATH})
+      set(SHADER_PATH ${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_PATH})
     endif()
 
-    file(MAKE_DIRECTORY ${ARG_OUTPUT_DIR})
+    get_filename_component(SHADER_NAME ${SHADER_PATH} NAME_WE)
+    set(OUT_HEADER "${ARG_OUTPUT_DIR}/${SHADER_NAME}.glsl.h")
 
-    foreach(SHADER_PATH ${ARG_SHADERS})
-        if(NOT IS_ABSOLUTE ${SHADER_PATH})
-            set(SHADER_PATH ${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_PATH})
-        endif()
+    add_custom_command(
+    OUTPUT  ${OUT_HEADER}
+    COMMAND ${GFX_SC_EXE}
+            --input  ${SHADER_PATH}
+            --output ${OUT_HEADER}
+            --lang   ${GFX_SC_LANG}
+    DEPENDS
+            ${SHADER_PATH}
+            # $<TARGET_FILE:gfx_sc>
+    COMMENT "gfx_sc: compiling ${SHADER_NAME}.glsl [${GFX_SC_LANG}]"
+    VERBATIM
+)
 
-        get_filename_component(SHADER_NAME ${SHADER_PATH} NAME_WE)
-        set(OUT_HEADER "${ARG_OUTPUT_DIR}/${SHADER_NAME}.glsl.h")
+    set_source_files_properties(${OUT_HEADER} PROPERTIES GENERATED TRUE)
+    target_sources(${TARGET} PRIVATE ${OUT_HEADER})
+  endforeach()
 
-        add_custom_command(
-            OUTPUT  ${OUT_HEADER}
-            COMMAND ${GFX_SC_EXE}
-                    --input  ${SHADER_PATH}
-                    --output ${OUT_HEADER}
-                    --lang   ${GFX_SC_LANG}
-            DEPENDS
-                    ${SHADER_PATH}
-                    gfx_sc
-            COMMENT "gfx_sc: compiling ${SHADER_NAME}.glsl [${GFX_SC_LANG}]"
-            VERBATIM
-        )
-
-        set_source_files_properties(${OUT_HEADER} PROPERTIES GENERATED TRUE)
-        target_sources(${TARGET} PRIVATE ${OUT_HEADER})
-    endforeach()
-
-    target_include_directories(${TARGET} PRIVATE ${ARG_OUTPUT_DIR})
+  target_include_directories(${TARGET} PRIVATE ${ARG_OUTPUT_DIR})
 endfunction()

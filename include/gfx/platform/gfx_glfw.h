@@ -571,14 +571,13 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
   glfwSetErrorCallback( _gfx_glfw_error_callback );
   glfwInit();
 
-  glfwWindowHint( GLFW_CLIENT_API, GLFW_NO_API );
-
 #if defined( GFX_OPENGL )
-  GFX_ASSERT( _GFX_GLFW_GL_INITIALIZED );
   glfwWindowHint( GLFW_CONTEXT_VERSION_MAJOR, 4 );
   glfwWindowHint( GLFW_CONTEXT_VERSION_MINOR, 6 );
   glfwWindowHint( GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE );
+  glfwWindowHint( GLFW_CLIENT_API, GLFW_OPENGL_API );
 #elif defined( GFX_VULKAN )
+  glfwWindowHint( GLFW_CLIENT_API, GLFW_NO_API );
   glfwWindowHint( GLFW_VISIBLE, GLFW_FALSE );
 
   // Because handling resized windows takes special care that we'll look into
@@ -593,7 +592,7 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
   glfwSetKeyCallback( _GFX_GLFW_STATE->window, _gfx_glfw_key_callback );
 
 #if defined( GFX_OPENGL )
-  glfwMakeContextCurrent( window );
+  glfwMakeContextCurrent( _GFX_GLFW_STATE->window );
 
   const int version = gladLoadGL();
   GFX_ASSERT( version != 0 );
@@ -608,10 +607,10 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
 
 void _gfx_glfw_platform_begin_frame() {
   GFX_ASSERT( _GFX_GLFW_STATE );
-#if defined( GFX_OPENGL )
-  glfwMakeContextCurrent( window );
-#elif defined( GFX_VULKAN )
   glfwPollEvents();
+#if defined( GFX_OPENGL )
+  glfwMakeContextCurrent( _GFX_GLFW_STATE->window );
+#elif defined( GFX_VULKAN )
 #endif
 }
 
@@ -619,7 +618,6 @@ void _gfx_glfw_platform_end_frame() {
   GFX_ASSERT( _GFX_GLFW_STATE );
 #if defined( GFX_OPENGL )
   glfwSwapBuffers( _GFX_GLFW_STATE->window );
-  glfwPollEvents();
 #elif defined( GFX_VULKAN )
 #endif
 }

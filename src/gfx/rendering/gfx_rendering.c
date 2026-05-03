@@ -30,7 +30,7 @@ gfx_buffer gfx_create_buffer( const gfx_buffer_desc *desc ) {
   GFX_ASSERT( _buf );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_create_buf( _buf, desc );
+  _gfx_gl_create_buffer( _buf, desc );
 #elif defined( GFX_VULKAN )
   _gfx_vk_create_buffer( _buf, desc );
 #endif
@@ -70,7 +70,7 @@ gfx_image gfx_create_image( const gfx_image_desc *desc ) {
   GFX_ASSERT( _img );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_create_img( _img, desc );
+  _gfx_gl_create_image( _img, desc );
 #elif defined( GFX_VULKAN )
   _gfx_vk_create_image( _img, desc );
 #endif
@@ -88,7 +88,7 @@ gfx_image gfx_destroy_image( const gfx_image *img ) {
   GFX_ASSERT( _img );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_destroy_img( _img );
+  _gfx_gl_destroy_image( _img );
 #elif defined( GFX_VULKAN )
   _gfx_vk_destroy_image( _img );
 #endif
@@ -109,7 +109,7 @@ gfx_view gfx_create_view( const gfx_view_desc *desc ) {
   GFX_ASSERT( view );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_create_view( _view, desc );
+  _gfx_gl_create_view( view, desc );
 #elif defined( GFX_VULKAN )
   _gfx_vk_create_view( view, desc );
 #endif
@@ -149,7 +149,7 @@ gfx_sampler gfx_create_sampler( const gfx_sampler_desc *desc ) {
   GFX_ASSERT( _sampler );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_create_sampler( _sampler, desc );
+  // _gfx_gl_create_sampler( _sampler, desc );
 #elif defined( GFX_VULKAN )
   _gfx_vk_create_sampler( _sampler, desc );
 #endif
@@ -164,6 +164,7 @@ gfx_sampler gfx_destroy_sampler( const gfx_sampler *sampler ) {
   GFX_ASSERT( _sampler );
 
 #if defined( GFX_OPENGL )
+  // _gfx_gl_destroy_sampler( _sampler );
 #elif defined( GFX_VULKAN )
   _gfx_vk_destroy_sampler( _sampler );
 #endif
@@ -237,7 +238,7 @@ gfx_pipeline gfx_create_pipeline( const gfx_pipeline_desc *desc ) {
   // gfx_pipeline_desc _desc = _gfx_pipeline_desc_defaults( desc );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_create_pipeline( _pipeline, _desc );
+  // _gfx_gl_create_pipeline( _pipeline, desc );
 #elif defined( GFX_VULKAN )
   _gfx_vk_create_pipeline( _pipeline, desc );
 #endif
@@ -255,7 +256,7 @@ gfx_pipeline gfx_destroy_pipeline( const gfx_pipeline *pipeline ) {
   GFX_ASSERT( _pipeline );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_destroy_pipeline( _pipeline );
+  // _gfx_gl_destroy_pipeline( _pipeline );
 #elif defined( GFX_VULKAN )
   _gfx_vk_destroy_pipeline( _pipeline );
 #endif
@@ -314,19 +315,18 @@ gfx_swap _gfx_swap_defaults( const gfx_swap *swap ) {
 
 gfx_view gfx_get_swapchain_view( void ) {
 #if defined( GFX_OPENGL )
-  return _gfx_gl_
+  // return _gfx_gl_get_swapchain_view();
 #elif defined( GFX_VULKAN )
   return _gfx_vk_get_swapchain_view();
 #endif
+  return ( gfx_view ){ GFX_INVALID_POOL_ID };
 }
 
 void gfx_begin_render( const gfx_render *r ) {
   GFX_UNUSED( r );
   GFX_ASSERT( r );
-//   const gfx_pass _pass = _gfx_pass_defaults( pass );
-//   (void)_pass;
 #if defined( GFX_OPENGL )
-  _gfx_gl_begin_render( pass );
+  // _gfx_gl_begin_render( r );
 #elif defined( GFX_VULKAN )
   _gfx_vk_begin_render( r );
 #endif
@@ -334,7 +334,7 @@ void gfx_begin_render( const gfx_render *r ) {
 
 void gfx_end_render() {
 #if defined( GFX_OPENGL )
-  _gfx_gl_end_render();
+  // _gfx_gl_end_render();
 #elif defined( GFX_VULKAN )
   _gfx_vk_end_render();
 #endif
@@ -368,18 +368,9 @@ void gfx_use_pipeline( const gfx_pipeline *pipeline ) {
   GFX_ASSERT( _pipeline );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_use_pipeline( _pipeline );
+  // _gfx_gl_use_pipeline( _pipeline );
 #elif defined( GFX_VULKAN )
   _gfx_vk_use_pipeline( _pipeline );
-#endif
-}
-
-void gfx_use_image_sampler( const gfx_image_binding *bind ) {
-  GFX_UNUSED( bind );
-  GFX_ASSERT( bind );
-#if defined( GFX_OPENGL )
-#elif defined( GFX_VULKAN )
-  _gfx_vk_use_image_sampler( bind );
 #endif
 }
 
@@ -388,22 +379,28 @@ void gfx_bind_geometry_buffers( const gfx_geometry_buffer_binds *binds ) {
   GFX_ASSERT( binds );
 
 #if defined( GFX_OPENGL )
+  // _gfx_gl_bind_geometry_buffers( binds );
 #elif defined( GFX_VULKAN )
   _gfx_vk_bind_geometry_buffers( binds );
+#endif
+}
+
+void gfx_use_image_sampler( const gfx_image_binding *bind ) {
+  GFX_UNUSED( bind );
+  GFX_ASSERT( bind );
+#if defined( GFX_OPENGL )
+  // _gfx_gl_use_image_sampler( bind );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_use_image_sampler( bind );
 #endif
 }
 
 void gfx_use_uniforms( const gfx_uniforms *uniforms ) {
   GFX_UNUSED( uniforms );
   GFX_ASSERT( uniforms );
-  // GFX_UNUSED( uniform_block_slot );
-  // GFX_UNUSED( data );
-  // GFX_UNUSED( size );
-  // GFX_ASSERT( uniform_block_slot >= 0 ||
-  //             uniform_block_slot < GFX_MAX_UNIFORMBLOCK_BINDSLOTS );
-  // GFX_ASSERT( data );
 
 #if defined( GFX_OPENGL )
+  // _gfx_gl_use_uniforms( uniforms );
 #elif defined( GFX_VULKAN )
   _gfx_vk_use_uniforms( uniforms );
 #endif
@@ -423,7 +420,7 @@ void gfx_draw( const gfx_draw_desc *desc ) {
   GFX_ASSERT( desc );
 
 #if defined( GFX_OPENGL )
-  _gfx_gl_draw( base_element, num_elements, num_instances );
+  // _gfx_gl_draw( base_element, num_elements, num_instances );
 #elif defined( GFX_VULKAN )
   // Using 0 for base instance and vertex always for consistent API
   uint32_t base_instance = 0;
@@ -567,6 +564,7 @@ void _gfx_debug_alive_resources( void ) {
 
 void _gfx_rendering_begin_frame( void ) {
 #if defined( GFX_OPENGL )
+  _gfx_gl_rendering_begin_frame();
 #elif defined( GFX_VULKAN )
   _gfx_vk_rendering_begin_frame();
 #endif
@@ -574,6 +572,7 @@ void _gfx_rendering_begin_frame( void ) {
 
 void _gfx_rendering_end_frame( void ) {
 #if defined( GFX_OPENGL )
+  _gfx_gl_rendering_end_frame();
 #elif defined( GFX_VULKAN )
   _gfx_vk_rendering_end_frame();
 #endif

@@ -4,7 +4,7 @@
 
 #include "gfx.h"
 
-#include "generated/shaders/hello-triangle/triangle.glsl.h"
+#include "triangle.glsl.h"
 
 #define WINDOW_WIDTH 800
 #define WINDOW_HEIGHT 600

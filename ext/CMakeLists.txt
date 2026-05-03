@@ -1,60 +1,9 @@
-# GLFW
-option(GLFW_BUILD_EXAMPLES  "" OFF)
-option(GLFW_BUILD_TESTS 	"" OFF)
-option(GLFW_BUILD_DOCS 		"" OFF)
-option(GLFW_INSTALL 		"" OFF)
-add_subdirectory(glfw-3.4)
-
-# Glad
+# Built from source (fast, header-only or tiny)
 add_subdirectory(glad_opengl_46_core)
-
-# Vecmath
 add_subdirectory(vecmath)
-
-# Assimp
-set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_FBX_IMPORTER ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE) 
-set(ASSIMP_BUILD_ALL_EXPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-add_subdirectory(assimp_6.0.4)
-
-# Stbi Image
 add_subdirectory(stb_image)
 
-# SPIRV-Headers (required by SPIRV-Tools and glslang)
-set(SPIRV_HEADERS_SKIP_EXAMPLES ON CACHE BOOL "" FORCE)
-set(SPIRV_HEADERS_SKIP_INSTALL  ON CACHE BOOL "" FORCE)
-add_subdirectory(SPIRV-Headers)
-
-# SPIRV-Tools (optimizer, validator — used by glslang's SPIR-V output)
-set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
-set(SPIRV_SKIP_TESTS       ON CACHE BOOL "" FORCE)
-set(SPIRV_WERROR           OFF CACHE BOOL "" FORCE)
-add_subdirectory(SPIRV-Tools)
-
-# glslang (GLSL -> SPIR-V compiler)
-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
-set(ENABLE_HLSL             OFF CACHE BOOL "" FORCE)
-set(ENABLE_CTEST            OFF CACHE BOOL "" FORCE)
-set(ENABLE_OPT              ON  CACHE BOOL "" FORCE)
-set(BUILD_EXTERNAL          OFF CACHE BOOL "" FORCE)
-add_subdirectory(glslang)
-
-# SPIRV-Cross (SPIR-V -> HLSL/MSL/GLSL + reflection)
-set(SPIRV_CROSS_CLI              OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_TESTS     OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_SKIP_INSTALL     ON  CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_C_API     OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_UTIL      OFF CACHE BOOL "" FORCE)
-
-# Keep only the backends you'll actually use
-set(SPIRV_CROSS_ENABLE_GLSL  ON  CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_HLSL  ON  CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_MSL   ON  CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_CPP   OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_REFLECT ON CACHE BOOL "" FORCE)
-add_subdirectory(SPIRV-Cross)
+# Fix Unity build conflict with Windows SDK
+set_target_properties(glad PROPERTIES
+    UNITY_BUILD OFF
+)

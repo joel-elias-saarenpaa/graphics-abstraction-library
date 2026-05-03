@@ -2,20 +2,18 @@
 
 #include "gfx_sc_parser.h"
 
-#include <vector>
-#include <string>
 #include <map>
+#include <string>
+#include <vector>
 
-enum class OutputLang
-{
+enum class OutputLang {
   SPIRV,
   HLSL5,
   MSL,
-  GLSL430,
+  GLSL460,
 };
 
-struct VertexAttrInfo
-{
+struct VertexAttrInfo {
   std::string name;
   int location;
   std::string glsl_type; // "vec3", "vec4", etc.
@@ -31,8 +29,7 @@ struct VertexAttrInfo
 //   std::vector<size_t> member_offsets;
 // };
 
-enum class DescriptorKind
-{
+enum class DescriptorKind {
   UniformBuffer,
   StorageBuffer,
   SampledImage, // combined image+sampler
@@ -42,8 +39,7 @@ enum class DescriptorKind
   InputAttachment,
 };
 
-struct UniformMemberInfo
-{
+struct UniformMemberInfo {
   std::string name;      // "mvp"
   std::string glsl_type; // "mat4", "vec3", "float", etc.
   uint32_t offset;       // bytes from start of block
@@ -51,8 +47,7 @@ struct UniformMemberInfo
   uint32_t array_count;  // 1 if non-array
 };
 
-struct DescriptorBindingInfo
-{
+struct DescriptorBindingInfo {
   std::string name;
   uint32_t set;
   uint32_t binding;
@@ -66,14 +61,12 @@ struct DescriptorBindingInfo
   std::vector<UniformMemberInfo> members;
 };
 
-struct PushConstantInfo
-{
+struct PushConstantInfo {
   uint32_t size;
   uint32_t stage_mask;
 };
 
-struct CompiledStage
-{
+struct CompiledStage {
   _gfx_shader_stage stage;
   std::vector<uint32_t> spirv;
   std::vector<VertexAttrInfo> vertex_attrs; // only for vertex stage
@@ -85,8 +78,7 @@ struct CompiledStage
   std::string glsl_source;
 };
 
-struct CompiledShader
-{
+struct CompiledShader {
   std::string name;
   std::vector<CompiledStage> stages;
   std::vector<std::pair<std::string, std::string>>
@@ -94,5 +86,5 @@ struct CompiledShader
 };
 
 // Compile parsed shader to SPIR-V and extract reflection
-CompiledShader compile_shader(
-  const _gfx_parsed_shader &parsed, std::string &error_log );
+CompiledShader compile_shader( const _gfx_parsed_shader &parsed,
+                               std::string &error_log );

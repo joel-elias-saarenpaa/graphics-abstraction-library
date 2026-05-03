@@ -10,120 +10,6 @@
 #include <utility>
 #include <vector>
 
-// Convert shader name to C identifier (uppercase with underscores)
-static std::string to_c_identifier( const std::string &name ) {
-  std::string result = name;
-  std::transform( result.begin(), result.end(), result.begin(),
-                  []( unsigned char c ) {
-                    if ( std::isalnum( c ) )
-                      return static_cast<char>( std::tolower( c ) );
-                    return '_';
-                  } );
-  return result;
-}
-
-// Convert SPIR-V binary to hex array
-static std::string spirv_to_hex_array( const std::vector<uint32_t> &spirv,
-                                       const std::string &var_name ) {
-  std::ostringstream oss;
-  oss << "static const uint32_t " << var_name << "[] = {\n";
-
-  for ( size_t i = 0; i < spirv.size(); i++ ) {
-    if ( i % 8 == 0 )
-      oss << "    ";
-
-    oss << "0x" << std::hex << std::setfill( '0' ) << std::setw( 8 )
-        << spirv[i];
-
-    if ( i < spirv.size() - 1 )
-      oss << ", ";
-
-    if ( ( i + 1 ) % 8 == 0 && i < spirv.size() - 1 ) {
-      oss << "\n";
-    } else if ( i < spirv.size() - 1 ) {
-      oss << " ";
-    }
-  }
-
-  oss << "\n};\n";
-  oss << "static const size_t " << var_name << "_size = sizeof(" << var_name
-      << ");\n";
-
-  return oss.str();
-}
-
-// Emit SPIR-V blobs for all stages
-static std::string emit_spirv_blobs( const CompiledShader &compiled,
-                                     const std::string &name_base ) {
-  std::ostringstream oss;
-
-  for ( const auto &stage : compiled.stages ) {
-    const char *stage_name = stage.stage == _gfx_shader_stage::Vertex     ? "vs"
-                             : stage.stage == _gfx_shader_stage::Fragment ? "fs"
-                             : stage.stage == _gfx_shader_stage::Compute
-                               ? "cs"
-                               : nullptr;
-    if ( !stage_name ) {
-      assert( 0 );
-    }
-
-    std::string var_name = name_base + "_" + stage_name + "_spirv";
-    oss << "#if defined(GFX_VULKAN)\n";
-    oss << spirv_to_hex_array( stage.spirv, var_name );
-    oss << "#endif\n\n";
-  }
-
-  return oss.str();
-}
-
-std::string glsl_type_to_gfx_vertex_format_str( const std::string &glsl_type ) {
-  if ( glsl_type == "float" )
-    return "GFX_VERTEX_FORMAT_FLOAT";
-  if ( glsl_type == "vec2" )
-    return "GFX_VERTEX_FORMAT_VEC2";
-  if ( glsl_type == "vec3" )
-    return "GFX_VERTEX_FORMAT_VEC3";
-  if ( glsl_type == "vec4" )
-    return "GFX_VERTEX_FORMAT_VEC4";
-  if ( glsl_type == "int" )
-    return "GFX_VERTEX_FORMAT_INT";
-
-  return "GFX_VERTEX_FORMAT_INVALID";
-}
-
-// Emit vertex attribute descriptors
-static std::string emit_vertex_attrs( const CompiledShader &compiled,
-                                      const std::string &name_base ) {
-  std::ostringstream oss;
-
-  // Find vertex stage
-  for ( const auto &stage : compiled.stages ) {
-    if ( stage.stage != _gfx_shader_stage::Vertex )
-      continue;
-
-    if ( stage.vertex_attrs.empty() ) {
-      return ""; // no attributes
-    }
-
-    std::string var_name = name_base + "_vs_attrs";
-    oss << "static const gfx_vertex_attribute " << var_name << "[] = {\n";
-
-    for ( const auto &attr : stage.vertex_attrs ) {
-      oss << "    {\n";
-      oss << "        .glsl_name = \"" << attr.name << "\",\n";
-      oss << "        .format= "
-          << glsl_type_to_gfx_vertex_format_str( attr.glsl_type ) << ",\n";
-      oss << "        .location = " << attr.location << ",\n";
-      oss << "    },\n";
-    }
-
-    oss << "};\n\n";
-    break;
-  }
-
-  return oss.str();
-}
-
 // --- Merged reflection types (generator-local) -----------------------------
 
 struct MergedDescriptor {
@@ -230,6 +116,246 @@ static std::string stage_mask_to_c( uint32_t mask ) {
     s += parts[i];
   }
   return s;
+}
+
+// Convert shader name to C identifier (uppercase with underscores)
+static std::string to_c_identifier( const std::string &name ) {
+  std::string result = name;
+  std::transform( result.begin(), result.end(), result.begin(),
+                  []( unsigned char c ) {
+                    if ( std::isalnum( c ) )
+                      return static_cast<char>( std::tolower( c ) );
+                    return '_';
+                  } );
+  return result;
+}
+
+// Convert SPIR-V binary to hex array
+static std::string spirv_to_hex_array( const std::vector<uint32_t> &spirv,
+                                       const std::string &var_name ) {
+  std::ostringstream oss;
+  oss << "static const uint32_t " << var_name << "[] = {\n";
+
+  for ( size_t i = 0; i < spirv.size(); i++ ) {
+    if ( i % 8 == 0 )
+      oss << "    ";
+
+    oss << "0x" << std::hex << std::setfill( '0' ) << std::setw( 8 )
+        << spirv[i];
+
+    if ( i < spirv.size() - 1 )
+      oss << ", ";
+
+    if ( ( i + 1 ) % 8 == 0 && i < spirv.size() - 1 ) {
+      oss << "\n";
+    } else if ( i < spirv.size() - 1 ) {
+      oss << " ";
+    }
+  }
+
+  oss << "\n};\n";
+  oss << "static const size_t " << var_name << "_size = sizeof(" << var_name
+      << ");\n";
+
+  return oss.str();
+}
+
+static std::string emit_glsl_sources( const CompiledShader &compiled,
+                                      const std::string &name_base ) {
+  std::ostringstream oss;
+  oss << "#if defined(GFX_OPENGL)\n";
+
+  for ( const auto &stage : compiled.stages ) {
+    const char *stage_tag = stage.stage == _gfx_shader_stage::Vertex     ? "vs"
+                            : stage.stage == _gfx_shader_stage::Fragment ? "fs"
+                            : stage.stage == _gfx_shader_stage::Compute
+                              ? "cs"
+                              : nullptr;
+    if ( !stage_tag )
+      continue;
+
+    // Escape the GLSL source into a C string literal.
+    std::string escaped;
+    escaped.reserve( stage.glsl_source.size() + 64 );
+    for ( char c : stage.glsl_source ) {
+      if ( c == '"' )
+        escaped += "\\\"";
+      else if ( c == '\\' )
+        escaped += "\\\\";
+      else if ( c == '\n' )
+        escaped += "\\n\"\n    \"";
+      else
+        escaped += c;
+    }
+
+    oss << "static const char " << name_base << "_" << stage_tag
+        << "_glsl[] =\n    \"" << escaped << "\";\n\n";
+  }
+
+  oss << "#endif  // GFX_OPENGL\n\n";
+  return oss.str();
+}
+
+// Emit OpenGL uniform binding metadata
+// (mirrors emit_descriptors but targets GL uniform block indices)
+static std::string emit_opengl_bindings( const CompiledShader &compiled,
+                                         const std::string &name_base ) {
+  auto by_set = merge_descriptors( compiled );
+  if ( by_set.empty() )
+    return "";
+
+  std::ostringstream oss;
+  oss << "#if defined(GFX_OPENGL)\n";
+
+  // OpenGL flattens descriptor sets — emit one table across all sets.
+  // Bindings come from the layout(binding=N) SPIRV-Cross preserves.
+  oss << "static const gfx_gl_binding " << name_base << "_gl_bindings[] = {\n";
+
+  for ( const auto &kv : by_set ) {
+    for ( const auto &d : kv.second ) {
+      oss << "    {\n";
+      oss << "        .name        = \"" << d.name << "\",\n";
+      oss << "        .binding     = " << d.binding << ",\n";
+      oss << "        .type        = " << descriptor_kind_to_c( d.kind )
+          << ",\n";
+      oss << "        .count       = " << d.count << ",\n";
+      oss << "        .stage_flags = " << stage_mask_to_c( d.stage_mask )
+          << ",\n";
+      oss << "        .block_size  = " << d.block_size << ",\n";
+      oss << "    },\n";
+    }
+  }
+
+  oss << "};\n\n";
+  oss << "#endif  // GFX_OPENGL\n\n";
+  return oss.str();
+}
+
+static std::string
+emit_opengl_shader_descriptor( const CompiledShader &compiled,
+                               const std::string &name_base ) {
+  std::ostringstream oss;
+  oss << "#if defined(GFX_OPENGL)\n";
+  oss << "static inline const gfx_shader_desc *" << name_base
+      << "_shader_desc(void) {\n";
+  oss << "    static const gfx_shader_desc desc = {\n";
+
+  for ( const auto &stage : compiled.stages ) {
+    if ( stage.stage != _gfx_shader_stage::Vertex )
+      continue;
+    oss << "        .has_vs            = true,\n";
+    oss << "        .vs.glsl           = " << name_base << "_vs_glsl,\n";
+    if ( !stage.vertex_attrs.empty() ) {
+      oss << "        .vs.attrs          = " << name_base << "_vs_attrs,\n";
+      oss << "        .vs.num_attrs      = " << stage.vertex_attrs.size()
+          << ",\n";
+    }
+    break;
+  }
+
+  for ( const auto &stage : compiled.stages ) {
+    if ( stage.stage != _gfx_shader_stage::Fragment )
+      continue;
+    oss << "        .has_fs            = true,\n";
+    oss << "        .fs.glsl           = " << name_base << "_fs_glsl,\n";
+    break;
+  }
+
+  for ( const auto &stage : compiled.stages ) {
+    if ( stage.stage != _gfx_shader_stage::Compute )
+      continue;
+    oss << "        .has_cs            = true,\n";
+    oss << "        .cs.glsl           = " << name_base << "_cs_glsl,\n";
+    break;
+  }
+
+  auto by_set = merge_descriptors( compiled );
+  if ( !by_set.empty() ) {
+    // Count total bindings across all sets
+    size_t total = 0;
+    for ( const auto &kv : by_set )
+      total += kv.second.size();
+    oss << "        .gl_bindings       = " << name_base << "_gl_bindings,\n";
+    oss << "        .num_gl_bindings   = " << total << ",\n";
+  }
+
+  oss << "    };\n";
+  oss << "    return &desc;\n";
+  oss << "}\n";
+  oss << "#endif  // GFX_OPENGL\n\n";
+  return oss.str();
+}
+
+// Emit SPIR-V blobs for all stages
+static std::string emit_spirv_blobs( const CompiledShader &compiled,
+                                     const std::string &name_base ) {
+  std::ostringstream oss;
+
+  for ( const auto &stage : compiled.stages ) {
+    const char *stage_name = stage.stage == _gfx_shader_stage::Vertex     ? "vs"
+                             : stage.stage == _gfx_shader_stage::Fragment ? "fs"
+                             : stage.stage == _gfx_shader_stage::Compute
+                               ? "cs"
+                               : nullptr;
+    if ( !stage_name ) {
+      assert( 0 );
+    }
+
+    std::string var_name = name_base + "_" + stage_name + "_spirv";
+    oss << "#if defined(GFX_VULKAN)\n";
+    oss << spirv_to_hex_array( stage.spirv, var_name );
+    oss << "#endif\n\n";
+  }
+
+  return oss.str();
+}
+
+std::string glsl_type_to_gfx_vertex_format_str( const std::string &glsl_type ) {
+  if ( glsl_type == "float" )
+    return "GFX_VERTEX_FORMAT_FLOAT";
+  if ( glsl_type == "vec2" )
+    return "GFX_VERTEX_FORMAT_VEC2";
+  if ( glsl_type == "vec3" )
+    return "GFX_VERTEX_FORMAT_VEC3";
+  if ( glsl_type == "vec4" )
+    return "GFX_VERTEX_FORMAT_VEC4";
+  if ( glsl_type == "int" )
+    return "GFX_VERTEX_FORMAT_INT";
+
+  return "GFX_VERTEX_FORMAT_INVALID";
+}
+
+// Emit vertex attribute descriptors
+static std::string emit_vertex_attrs( const CompiledShader &compiled,
+                                      const std::string &name_base ) {
+  std::ostringstream oss;
+
+  // Find vertex stage
+  for ( const auto &stage : compiled.stages ) {
+    if ( stage.stage != _gfx_shader_stage::Vertex )
+      continue;
+
+    if ( stage.vertex_attrs.empty() ) {
+      return ""; // no attributes
+    }
+
+    std::string var_name = name_base + "_vs_attrs";
+    oss << "static const gfx_vertex_attribute " << var_name << "[] = {\n";
+
+    for ( const auto &attr : stage.vertex_attrs ) {
+      oss << "    {\n";
+      oss << "        .glsl_name = \"" << attr.name << "\",\n";
+      oss << "        .format= "
+          << glsl_type_to_gfx_vertex_format_str( attr.glsl_type ) << ",\n";
+      oss << "        .location = " << attr.location << ",\n";
+      oss << "    },\n";
+    }
+
+    oss << "};\n\n";
+    break;
+  }
+
+  return oss.str();
 }
 
 // --- Descriptor emission ---------------------------------------------------
@@ -543,18 +669,30 @@ std::string generate_header( const CompiledShader &compiled, OutputLang lang,
     header << emit_spirv_blobs( compiled, name_base );
     break;
 
+  case OutputLang::GLSL460:
+    header << emit_glsl_sources( compiled, name_base );
+    break;
+
   case OutputLang::HLSL5:
   case OutputLang::MSL:
-  case OutputLang::GLSL430:
     header << "// Cross-compilation not yet implemented\n";
     break;
   }
 
   header << emit_vertex_attrs( compiled, name_base );
   header << emit_uniform_block_structs( compiled, name_base );
-  header << emit_descriptors( compiled, name_base );
-  header << emit_shader_descriptor( compiled, name_base );
-  header << emit_set_functions( compiled, name_base );
+
+  // Descriptor tables and set-functions are always emitted;
+  // the backend-specific blocks wrap only what differs.
+  if ( lang == OutputLang::SPIRV ) {
+    header << emit_descriptors( compiled, name_base );
+    header << emit_shader_descriptor( compiled, name_base );
+    header << emit_set_functions( compiled, name_base );
+  } else if ( lang == OutputLang::GLSL460 ) {
+    header << emit_opengl_bindings( compiled, name_base );
+    header << emit_opengl_shader_descriptor( compiled, name_base );
+    header << emit_set_functions( compiled, name_base );
+  }
 
   header << "#endif  // " << guard << "\n";
 

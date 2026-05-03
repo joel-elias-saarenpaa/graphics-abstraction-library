@@ -4,8 +4,8 @@
 
 #include "gfx.h"
 
-#include "generated/shaders/post-processing/geometry.glsl.h"
-#include "generated/shaders/post-processing/postprocess.glsl.h"
+#include "geometry.glsl.h"
+#include "postprocess.glsl.h"
 
 #define WINDOW_WIDTH 800
 #define WINDOW_HEIGHT 600
