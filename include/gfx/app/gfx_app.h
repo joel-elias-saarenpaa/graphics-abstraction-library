@@ -1,7 +1,7 @@
 #ifndef GFX_APP_H_
 #define GFX_APP_H_
 
-#include "gfx_common.h"
+#include <stdint.h> // untXX_t
 
 typedef void ( *init_fn )();
 typedef void ( *frame_fn )( const float dt );
@@ -18,6 +18,6 @@ typedef struct {
 
 gfx_app_config_t gfx_app_main( int argc, char **argv );
 
-void gfx_request_quit( void );
+void gfx_app_request_quit( void );
 
 #endif

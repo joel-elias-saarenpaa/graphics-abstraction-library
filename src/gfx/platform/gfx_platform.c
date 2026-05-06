@@ -1,12 +1,12 @@
-#include "platform/gfx_platform.h"
-#include "gfx_common.h"
+#include "gfx/platform/gfx_platform.h"
+#include "gfx/gfx_macros.h"
 
 #if defined( GFX_GLFW )
-#include "platform/gfx_glfw.h"
+#include "gfx/platform/gfx_glfw.h"
 #else
 #endif
 
-gfx_platform_environment_t
+_gfx_platform_environment_t
 _gfx_platform_init( const char *title, uint32_t width, uint32_t height ) {
   GFX_UNUSED( title );
   GFX_UNUSED( width );
@@ -19,7 +19,7 @@ _gfx_platform_init( const char *title, uint32_t width, uint32_t height ) {
 #else
 #endif
 
-  return ( gfx_platform_environment_t ){ 0 };
+  return ( _gfx_platform_environment_t ){ 0 };
 }
 
 void _gfx_platform_shut( void ) {

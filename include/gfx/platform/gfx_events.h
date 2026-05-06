@@ -1,14 +1,15 @@
 #ifndef GFX_EVENTS_H_
 #define GFX_EVENTS_H_
 
-#include "gfx_common.h"
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "gfx_keys.h"
 
 #define EVENT_QUEUE_CAPACITY 256 // must be power of 2 for the mask trick
 #define EVENT_QUEUE_MASK ( EVENT_QUEUE_CAPACITY - 1 )
 
-typedef enum
-{
+typedef enum {
   EVENT_KEY_DOWN,
   EVENT_KEY_UP,
   EVENT_CHAR, // text input (for typing)
@@ -35,35 +36,29 @@ typedef enum
   // EVENT_QUIT,
 } gfx_event_type_t;
 
-typedef struct
-{
+typedef struct {
   gfx_event_type_t type;
   double timestamp; // seconds since init
 
-  union
-  {
-    struct
-    {
+  union {
+    struct {
       gfx_key_t type;
       int mods; // shift/ctrl/alt bitmask
       bool repeat;
     } key;
 
-    struct
-    {
+    struct {
       uint32_t codepoint; // unicode
     } character;
 
-    struct
-    {
+    struct {
       float x, y;
       float dx, dy;
       int button; // for down/up
       int modifiers;
     } mouse;
 
-    struct
-    {
+    struct {
       float x, y;
     } scroll;
 
@@ -89,8 +84,7 @@ typedef struct
 
 } gfx_event_t;
 
-typedef struct
-{
+typedef struct {
   gfx_event_t items[EVENT_QUEUE_CAPACITY];
   int head;  // next slot to read from
   int tail;  // next slot to write to

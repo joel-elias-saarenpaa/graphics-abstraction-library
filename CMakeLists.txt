@@ -1,11 +1,3 @@
-# ██████  ██████   ██████       ██ ███████  ██████ ████████
-# ██   ██ ██   ██ ██    ██      ██ ██      ██         ██
-# ██████  ██████  ██    ██      ██ █████   ██         ██
-# ██      ██   ██ ██    ██ ██   ██ ██      ██         ██
-# ██      ██   ██  ██████   █████  ███████  ██████    ██
-
-# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄
-
 cmake_minimum_required(VERSION 3.21...3.28)
 
 project(graphics_library C CXX)
@@ -18,6 +10,9 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # set(CMAKE_CXX_EXTENSIONS OFF)
+
+# set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -g")
+# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -g")
 
 # With CMake 3.21+ we can use the built-in PROJECT_IS_TOP_LEVEL variable.
 option(GFX_BUILD_EXAMPLES "Build gfx example programs" ${PROJECT_IS_TOP_LEVEL})
@@ -36,7 +31,6 @@ find_package(spirv_cross_core CONFIG REQUIRED)
 find_package(spirv_cross_glsl CONFIG REQUIRED)
 
 add_subdirectory(ext)
-
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
@@ -64,15 +58,6 @@ elseif(UNIX)
     message(STATUS "ccache not found, building without it")
   endif()
 endif()
-
-
-#  █████  ███████ ███████ ███████ ████████ ███████
-# ██   ██ ██      ██      ██         ██    ██
-# ███████ ███████ ███████ █████      ██    ███████
-# ██   ██      ██      ██ ██         ██         ██
-# ██   ██ ███████ ███████ ███████    ██    ███████
-
-# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄
 
 
 set(ASSET_SOURCE_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/assets")
@@ -110,15 +95,6 @@ set(ASSET_COPY_STAMP  "${CMAKE_CURRENT_BINARY_DIR}/assets_copy.stamp")
 
 
 
-
-#  ██████  ███████ ██   ██     ██      ██ ██████
-# ██       ██       ██ ██      ██      ██ ██   ██
-# ██   ███ █████     ███       ██      ██ ██████
-# ██    ██ ██       ██ ██      ██      ██ ██   ██
-#  ██████  ██      ██   ██     ███████ ██ ██████
-
-# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄
-
 # Cross-platform Graphics Library
 add_library(gfx
   # HEADERS
@@ -131,8 +107,7 @@ add_library(gfx
 
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_rendering.h
 
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx.h
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_common.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_macros.h
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_logging.h
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_memory.h
   ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/gfx_time.h
@@ -142,25 +117,26 @@ add_library(gfx
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/platform/gfx_events.c
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/platform/gfx_platform.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/platform/gfx_glfw.c
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_rendering.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_opengl.c
+  #${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_opengl.c
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_vulkan.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_vma_impl.cpp
+  #${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/rendering/gfx_vma_impl.cpp
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/gfx_logging.c
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/gfx_memory.c
   ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/gfx_time.c
 )
 target_include_directories(gfx PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx
+  ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_include_directories(gfx SYSTEM PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/ext/vma
 )
 target_link_libraries(gfx PUBLIC
     # TODO: only include backend specifics based on user selected backend
-    OpenGL::GL
+    # OpenGL::GL
     Vulkan::Vulkan
     vecmath
     glfw
@@ -178,18 +154,25 @@ target_compile_options(gfx PRIVATE
 
     $<$<CONFIG:Debug>:-O0 -g -fno-omit-frame-pointer>
 )
+target_compile_definitions(gfx PUBLIC
+    $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:GFX_DEBUG>
+)
+
 
 # GPUOpen::VulkanMemoryAllocator is C++, so gfx_vulkan.h gets wrongly compiled as a C++ header
 set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx/rendering/gfx_vulkan.h
     PROPERTIES LANGUAGE C
 )
-# target_precompile_headers(gfx PRIVATE
-#     <vulkan/vulkan.h>
-#     <stdint.h>
-#     <stdlib.h>
-#     <string.h>
-# )
+target_precompile_headers(gfx PRIVATE
+    <vulkan/vulkan.h>
+    <GLFW/glfw3.h>
+    <vecmath.h>
+    <stdint.h>
+    <stdlib.h>
+    <stdbool.h>
+    <string.h>
+)
 
 # GFX Shader Compiler
 add_executable(gfx_sc
@@ -198,11 +181,9 @@ add_executable(gfx_sc
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx_sc/gfx_sc_compiler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gfx_sc/gfx_sc_generator.cpp
 )
-
 target_include_directories(gfx_sc PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/gfx_sc
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-
 target_link_libraries(gfx_sc PRIVATE
     # glslang
     glslang::glslang
@@ -216,12 +197,11 @@ target_link_libraries(gfx_sc PRIVATE
     spirv-cross-core
     spirv-cross-glsl
 )
-
-# target_precompile_headers(gfx_sc PRIVATE
-#     <string>
-#     <vector>
-#     <unordered_map>
-# )
+target_precompile_headers(gfx_sc PRIVATE
+    <string>
+    <vector>
+    <unordered_map>
+)
 
 
 # Copy binary to gfx's own tools/ directory after build.
@@ -235,25 +215,15 @@ add_custom_command(TARGET gfx_sc POST_BUILD
   COMMENT "Copying gfx_sc to tools/"
 )
 
-# Make gfx (and therefore every consumer that links gfx) depend on gfx_sc.
-# add_dependencies(gfx gfx_sc)
-
 # Include the gfx_compile_shaders() helper function
 # This makes it available to any project that does add_subdirectory(ext/gfx)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gfx.cmake)
 
-# ███████ ██   ██  █████  ███    ███ ██████  ██      ███████ ███████
-# ██       ██ ██  ██   ██ ████  ████ ██   ██ ██      ██      ██
-# █████     ███   ███████ ██ ████ ██ ██████  ██      █████   ███████
-# ██       ██ ██  ██   ██ ██  ██  ██ ██      ██      ██           ██
-# ███████ ██   ██ ██   ██ ██      ██ ██      ███████ ███████ ███████
-
-# ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄
 
 
-set(GFX_PLATFORM GLFW   CACHE STRING "Platform backend")
+# set(GFX_PLATFORM GLFW   CACHE STRING "Platform backend")
 # set(GFX_RENDERER VULKAN CACHE STRING "Renderer backend")
-set(GFX_RENDERER OPENGL CACHE STRING "Renderer backend")
+# set(GFX_RENDERER OPENGL CACHE STRING "Renderer backend")
 
 gfx_set_backend(gfx
    PLATFORM ${GFX_PLATFORM}
@@ -263,14 +233,7 @@ gfx_set_backend(gfx
 if(GFX_BUILD_EXAMPLES)
   set(GFX_EXAMPLES_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src/examples)
   set(GFX_EXAMPLE_SHADERS_SRC_PATH ${CMAKE_CURRENT_SOURCE_DIR}/shaders/examples)
-  set(GFX_EXAMPLE_SHADERS_OUT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/include/examples/generated/shaders)
-
-
-  #  ▄████  ██████ ██  ██   ██     ██ █████▄
-  # ██  ▄▄▄ ██▄▄    ████    ██     ██ ██▄▄██
-  #  ▀███▀  ██     ██  ██   ██████ ██ ██▄▄█▀
-
-
+  set(GFX_EXAMPLE_SHADERS_OUT_PATH ${CMAKE_CURRENT_BINARY_DIR}/generated/shaders)
 
   # Hello Triangle Example
   add_executable(hello-triangle
@@ -294,27 +257,27 @@ if(GFX_BUILD_EXAMPLES)
   )
 
 
-  # Post Processing Example
-  add_executable(post-processing
-      ${GFX_EXAMPLES_PATH}/post-processing.c
-  )
-  target_link_libraries(post-processing
-      PRIVATE gfx
-  )
-  target_include_directories(post-processing PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/include/examples
-  )
-  gfx_set_backend(post-processing
-      PLATFORM ${GFX_PLATFORM}
-      RENDERER ${GFX_RENDERER}
-  )
-  gfx_compile_shaders(post-processing
-      SHADERS
-          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/geometry.glsl
-          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/postprocess.glsl
-      OUTPUT_DIR
-          ${GFX_EXAMPLE_SHADERS_OUT_PATH}/post-processing
-  )
+  # # Post Processing Example
+  # add_executable(post-processing
+  #     ${GFX_EXAMPLES_PATH}/post-processing.c
+  # )
+  # target_link_libraries(post-processing
+  #     PRIVATE gfx
+  # )
+  # target_include_directories(post-processing PRIVATE
+  #     ${CMAKE_CURRENT_SOURCE_DIR}/include/examples
+  # )
+  # gfx_set_backend(post-processing
+  #     PLATFORM ${GFX_PLATFORM}
+  #     RENDERER ${GFX_RENDERER}
+  # )
+  # gfx_compile_shaders(post-processing
+  #     SHADERS
+  #         ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/geometry.glsl
+  #         ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/postprocess.glsl
+  #     OUTPUT_DIR
+  #         ${GFX_EXAMPLE_SHADERS_OUT_PATH}/post-processing
+  # )
 
 
   # # Compute Particles Example

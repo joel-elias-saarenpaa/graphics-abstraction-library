@@ -6,9 +6,9 @@
 #include <fstream>
 #include <string>
 
-#include "gfx_sc_compiler.h"
-#include "gfx_sc_generator.h"
-#include "gfx_sc_parser.h"
+#include "gfx_sc/gfx_sc_compiler.h"
+#include "gfx_sc/gfx_sc_generator.h"
+#include "gfx_sc/gfx_sc_parser.h"
 
 void print_usage() {
   fprintf( stderr,
@@ -92,7 +92,6 @@ int main( int argc, char **argv ) {
     fprintf( stderr, "error: failed to write output file\n" );
     return 1;
   }
-
   out.close();
 
   printf( "gfx_sc: %s → %s [%s]\n", input_path, output_path, lang_str );

@@ -1,4 +1,4 @@
-#include "gfx_sc_compiler.h"
+#include "gfx_sc/gfx_sc_compiler.h"
 
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -80,7 +80,7 @@ static bool compile_block_to_spirv( const _gfx_shader_block &block,
   // Configure for Vulkan SPIR-V output
   shader.setEnvInput( glslang::EShSourceGlsl, stage, glslang::EShClientVulkan,
                       450 );
-  shader.setEnvClient( glslang::EShClientVulkan, glslang::EShTargetVulkan_1_2 );
+  shader.setEnvClient( glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3 );
   shader.setEnvTarget( glslang::EShTargetSpv, glslang::EShTargetSpv_1_5 );
 
   const int default_version = 450;
@@ -112,6 +112,15 @@ static bool compile_block_to_spirv( const _gfx_shader_block &block,
   spv_options.generateDebugInfo = false;
   spv_options.disableOptimizer = true;
   spv_options.optimizeSize = false;
+
+  // spv_options.generateDebugInfo = true; // Enables OpSource and debug names
+  // spv_options.emitNonSemanticShaderDebugInfo =
+  //   true; // Required for modern debuggers/tools
+  // spv_options.emitNonSemanticShaderDebugSource =
+  //   false; // Embeds source code inside SPIR-V
+  //
+  // spv_options.disableOptimizer = true; // Keep code readable for the debugger
+  // spv_options.optimizeSize = false;
 
   glslang::GlslangToSpv( *program.getIntermediate( stage ), spirv_out,
                          &spv_options );
@@ -261,7 +270,12 @@ static void extract_descriptors( const spirv_cross::Compiler &compiler,
     const spirv_cross::SPIRType &type = compiler.get_type( r.type_id );
 
     DescriptorBindingInfo d;
-    d.name = r.name;
+
+    d.name = compiler.get_name( r.base_type_id );
+    if ( d.name.empty() ) {
+      d.name = r.name;
+    }
+
     d.set = compiler.get_decoration( r.id, spv::DecorationDescriptorSet );
     d.binding = compiler.get_decoration( r.id, spv::DecorationBinding );
     d.count = array_count_from_type( type );
@@ -340,35 +354,35 @@ CompiledShader compile_shader( const _gfx_parsed_shader &parsed,
     extract_push_constants( compiler, resources, block.stage,
                             stage.push_constants );
 
-    // GLSL 4.6 cross-compilation
-    {
-      spirv_cross::CompilerGLSL glsl_compiler( stage.spirv );
-
-      spirv_cross::CompilerGLSL::Options opts;
-      opts.version = 460;
-      opts.es = false;
-      opts.enable_420pack_extension = true; // binding= layout qualifier
-      opts.vertex.flip_vert_y = false;
-      glsl_compiler.set_common_options( opts );
-
-      // Remap push constants → a regular UBO at a free binding slot.
-      // We put it at binding 15 (set 0) — adjust if your app uses that slot.
-      auto pc_resources = glsl_compiler.get_shader_resources();
-      for ( const auto &pc : pc_resources.push_constant_buffers ) {
-        glsl_compiler.add_header_line(
-          "// push constants remapped to UBO binding 15" );
-        glsl_compiler.unset_decoration( pc.id, spv::DecorationDescriptorSet );
-        glsl_compiler.set_decoration( pc.id, spv::DecorationBinding, 15 );
-      }
-
-      try {
-        stage.glsl_source = glsl_compiler.compile();
-      } catch ( const spirv_cross::CompilerError &e ) {
-        error_log = "SPIRV-Cross GLSL compile error: ";
-        error_log += e.what();
-        return CompiledShader();
-      }
-    }
+    // // GLSL 4.6 cross-compilation
+    // {
+    //   spirv_cross::CompilerGLSL glsl_compiler( stage.spirv );
+    //
+    //   spirv_cross::CompilerGLSL::Options opts;
+    //   opts.version = 460;
+    //   opts.es = false;
+    //   opts.enable_420pack_extension = true; // binding= layout qualifier
+    //   opts.vertex.flip_vert_y = false;
+    //   glsl_compiler.set_common_options( opts );
+    //
+    //   // Remap push constants → a regular UBO at a free binding slot.
+    //   // We put it at binding 15 (set 0) — adjust if your app uses that slot.
+    //   auto pc_resources = glsl_compiler.get_shader_resources();
+    //   for ( const auto &pc : pc_resources.push_constant_buffers ) {
+    //     glsl_compiler.add_header_line(
+    //       "// push constants remapped to UBO binding 15" );
+    //     glsl_compiler.unset_decoration( pc.id, spv::DecorationDescriptorSet
+    //     ); glsl_compiler.set_decoration( pc.id, spv::DecorationBinding, 15 );
+    //   }
+    //
+    //   try {
+    //     stage.glsl_source = glsl_compiler.compile();
+    //   } catch ( const spirv_cross::CompilerError &e ) {
+    //     error_log = "SPIRV-Cross GLSL compile error: ";
+    //     error_log += e.what();
+    //     return CompiledShader();
+    //   }
+    // }
 
     result.stages.push_back( stage );
   }

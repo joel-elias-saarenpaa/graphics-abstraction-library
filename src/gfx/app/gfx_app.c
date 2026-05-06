@@ -1,11 +1,10 @@
-#include "gfx_common.h"
-#include "gfx_logging.h"
-#include "gfx_time.h"
+#include "gfx/app/gfx_app.h"
+#include "gfx/gfx_logging.h"
+#include "gfx/gfx_time.h"
 
-#include "app/gfx_app.h"
-#include "platform/gfx_events.h"
-#include "platform/gfx_platform.h"
-#include "rendering/gfx_rendering.h"
+#include "gfx/platform/gfx_events.h"
+#include "gfx/platform/gfx_platform.h"
+#include "gfx/rendering/gfx_rendering.h"
 
 static bool IS_QUIT_REQUESTED = false;
 static bool IS_INITIAL_FRAME = true;
@@ -18,9 +17,8 @@ int main( int argc, char **argv ) {
 
   _gfx_event_queue_init();
 
-  gfx_platform_environment_t e =
+  _gfx_platform_environment_t e =
     _gfx_platform_init( cfg.title, cfg.width, cfg.height );
-
   _gfx_init_rendering( &e );
 
 #if defined( GFX_GLFW )
@@ -68,10 +66,9 @@ int main( int argc, char **argv ) {
   }
 
   _gfx_shut_rendering();
-
   _gfx_platform_shut();
 
   exit( EXIT_SUCCESS );
 }
 
-void gfx_request_quit( void ) { IS_QUIT_REQUESTED = true; }
+void gfx_app_request_quit( void ) { IS_QUIT_REQUESTED = true; }

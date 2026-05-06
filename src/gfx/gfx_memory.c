@@ -1,5 +1,7 @@
-#include "gfx_memory.h"
-#include "gfx_logging.h"
+#include "gfx/gfx_memory.h"
+#include "gfx/gfx_macros.h"
+
+#include <stdint.h>
 
 void _gfx_mem_pool_init( _gfx_mem_pool_t *mp, size_t block_size,
                          uint32_t total_chunks ) {

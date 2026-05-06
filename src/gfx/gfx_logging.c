@@ -1,4 +1,4 @@
-#include "gfx_logging.h"
+#include "gfx/gfx_logging.h"
 
 void _gfx_log( _gfx_log_level level, const char *file, const char *func_name,
                uint32_t line, const char *fmt, ... ) {

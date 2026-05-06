@@ -1,4 +1,4 @@
-#include "gfx_sc_generator.h"
+#include "gfx_sc/gfx_sc_generator.h"
 
 #include <algorithm>
 #include <assert.h>
@@ -403,7 +403,15 @@ static std::string emit_descriptors( const CompiledShader &compiled,
   return oss.str();
 }
 
-static std::string glsl_to_c_type( const std::string &glsl ) {
+static std::string glsl_to_c_type(
+  const std::string &glsl,
+  const std::vector<std::pair<std::string, std::string>> &ctype_map ) {
+  // Check user-defined mappings first
+  for ( const auto &pair : ctype_map ) {
+    if ( pair.first == glsl )
+      return pair.second;
+  }
+
   if ( glsl == "float" )
     return "float";
   if ( glsl == "int" )
@@ -448,6 +456,7 @@ static std::string emit_uniform_block_structs( const CompiledShader &compiled,
       if ( d.members.empty() )
         continue;
 
+      // Clean struct name (e.g., triangle_TriangleRootData_t)
       std::string struct_name = name_base + "_" + d.name + "_t";
 
       oss << "typedef struct " << struct_name << " {\n";
@@ -462,12 +471,13 @@ static std::string emit_uniform_block_structs( const CompiledShader &compiled,
       int pad_idx = 0;
 
       for ( const auto &m : sorted ) {
+        // Explicit padding for alignment
         if ( m.offset > cursor ) {
           uint32_t pad = m.offset - cursor;
           oss << "    uint8_t _pad" << pad_idx++ << "[" << pad << "];\n";
         }
 
-        std::string c_type = glsl_to_c_type( m.glsl_type );
+        std::string c_type = glsl_to_c_type( m.glsl_type, compiled.ctype_map );
 
         if ( m.array_count > 1 ) {
           oss << "    " << c_type << " " << m.name << "[" << m.array_count
@@ -475,10 +485,10 @@ static std::string emit_uniform_block_structs( const CompiledShader &compiled,
         } else {
           oss << "    " << c_type << " " << m.name << ";\n";
         }
-
         cursor = m.offset + m.size;
       }
 
+      // Final padding to match block size
       if ( cursor < d.block_size ) {
         oss << "    uint8_t _pad" << pad_idx << "[" << ( d.block_size - cursor )
             << "];\n";
@@ -486,11 +496,12 @@ static std::string emit_uniform_block_structs( const CompiledShader &compiled,
 
       oss << "} " << struct_name << ";\n\n";
 
+      // Alignment check
       oss << "_Static_assert(sizeof(" << struct_name << ") == " << d.block_size
-          << ", \"" << struct_name << " size mismatch with shader\");\n\n";
+          << ", \"" << struct_name
+          << " size mismatch with shader block\");\n\n";
     }
   }
-
   return oss.str();
 }
 
@@ -511,10 +522,11 @@ static std::string emit_shader_descriptor( const CompiledShader &compiled,
     oss << "        .vs.spirv      = " << name_base << "_vs_spirv,\n";
     oss << "        .vs.spirv_size = " << name_base << "_vs_spirv_size,\n";
     oss << "#endif\n";
-    if ( !stage.vertex_attrs.empty() ) {
-      oss << "        .vs.attrs      = " << name_base << "_vs_attrs,\n";
-      oss << "        .vs.num_attrs  = " << stage.vertex_attrs.size() << ",\n";
-    }
+    // if ( !stage.vertex_attrs.empty() ) {
+    //   oss << "        .vs.attrs      = " << name_base << "_vs_attrs,\n";
+    //   oss << "        .vs.num_attrs  = " << stage.vertex_attrs.size() <<
+    //   ",\n";
+    // }
     break;
   }
 
@@ -541,10 +553,10 @@ static std::string emit_shader_descriptor( const CompiledShader &compiled,
   }
 
   auto by_set = merge_descriptors( compiled );
-  if ( !by_set.empty() ) {
-    oss << "        .sets          = " << name_base << "_sets,\n";
-    oss << "        .num_sets      = " << by_set.size() << ",\n";
-  }
+  // if ( !by_set.empty() ) {
+  //   oss << "        .sets          = " << name_base << "_sets,\n";
+  //   oss << "        .num_sets      = " << by_set.size() << ",\n";
+  // }
 
   MergedPushConstant pc = merge_push_constants( compiled );
   if ( pc.size > 0 ) {
@@ -660,7 +672,7 @@ std::string generate_header( const CompiledShader &compiled, OutputLang lang,
   header << "#pragma once\n";
   header << "#ifndef " << guard << "\n";
   header << "#define " << guard << "\n\n";
-  header << "#include \"gfx.h\"\n\n";
+  header << "#include \"gfx/rendering/gfx_rendering.h\"\n\n";
 
   std::string name_base = to_c_identifier( compiled.name );
 
@@ -669,10 +681,11 @@ std::string generate_header( const CompiledShader &compiled, OutputLang lang,
     header << emit_spirv_blobs( compiled, name_base );
     break;
 
-  case OutputLang::GLSL460:
-    header << emit_glsl_sources( compiled, name_base );
-    break;
+    // case OutputLang::GLSL460:
+    //   header << emit_glsl_sources( compiled, name_base );
+    //   break;
 
+  case OutputLang::GLSL460:
   case OutputLang::HLSL5:
   case OutputLang::MSL:
     header << "// Cross-compilation not yet implemented\n";
@@ -685,13 +698,13 @@ std::string generate_header( const CompiledShader &compiled, OutputLang lang,
   // Descriptor tables and set-functions are always emitted;
   // the backend-specific blocks wrap only what differs.
   if ( lang == OutputLang::SPIRV ) {
-    header << emit_descriptors( compiled, name_base );
     header << emit_shader_descriptor( compiled, name_base );
-    header << emit_set_functions( compiled, name_base );
+    // header << emit_descriptors( compiled, name_base );
+    // header << emit_set_functions( compiled, name_base );
   } else if ( lang == OutputLang::GLSL460 ) {
-    header << emit_opengl_bindings( compiled, name_base );
-    header << emit_opengl_shader_descriptor( compiled, name_base );
-    header << emit_set_functions( compiled, name_base );
+    // header << emit_opengl_bindings( compiled, name_base );
+    // header << emit_opengl_shader_descriptor( compiled, name_base );
+    // header << emit_set_functions( compiled, name_base );
   }
 
   header << "#endif  // " << guard << "\n";

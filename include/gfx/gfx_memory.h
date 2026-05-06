@@ -1,15 +1,12 @@
 #ifndef GFX_MEMORY_H_
 #define GFX_MEMORY_H_
 
-#include "gfx_common.h"
-
-// GFX Implementation - Memory Pooling
+#include <stdint.h>
 
 #define GFX_INVALID_POOL_ID 0
 #define GFX_POOL_MAX_CHUNKS 1024
 
-typedef struct
-{
+typedef struct {
   void *pool;        // raw memory for blocks
   size_t block_size; // size of each block
   uint32_t free_list[GFX_POOL_MAX_CHUNKS];
@@ -20,12 +17,12 @@ typedef struct
 
 // block_size = size of the struct you want to store
 // total_chunks = number of elements in the pool
-void _gfx_mem_pool_init(
-  _gfx_mem_pool_t *mp, size_t block_size, uint32_t total_chunks );
+void _gfx_mem_pool_init( _gfx_mem_pool_t *mp, size_t block_size,
+                         uint32_t total_chunks );
 
 // reset pool (all slots free, IDs start at 1 again)
-void _gfx_mem_pool_reset(
-  _gfx_mem_pool_t *mp, void ( *destroy_element_func )( uint32_t id ) );
+void _gfx_mem_pool_reset( _gfx_mem_pool_t *mp,
+                          void ( *destroy_element_func )( uint32_t id ) );
 
 // allocate a slot and return its ID (1..size), or 0 if pool is full
 uint32_t _gfx_pool_alloc( _gfx_mem_pool_t *mp );
