@@ -123,7 +123,7 @@ function(gfx_compile_shaders TARGET)
             --lang   ${GFX_SC_LANG}
     DEPENDS
             ${SHADER_PATH}
-            # $<TARGET_FILE:gfx_sc>
+            $<TARGET_FILE:gfx_sc>
     COMMENT "gfx_sc: compiling ${SHADER_NAME}.glsl [${GFX_SC_LANG}]"
     VERBATIM
 )

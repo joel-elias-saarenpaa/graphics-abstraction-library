@@ -41,11 +41,13 @@ typedef struct {
 } camera_t;
 
 typedef struct {
+  int window_width;
+  int window_height;
   float time;
   camera_t cam;
   gfx_buffer vertex_buffer;
-  gfx_shader triangle_shader;
-  gfx_pipeline pipeline;
+  gfx_shader geometry_shader;
+  gfx_pipeline postprocess_pipeline;
 } app_data_t;
 
 static app_data_t *app = NULL;
@@ -54,7 +56,7 @@ static mat44_t calculate_mvp( void ) {
   mat44_t cam_view = mat44_look_at_rh(
     app->cam.pos, vec3_add( app->cam.pos, app->cam.forward ), app->cam.up );
 
-  float aspect = (float)WINDOW_WIDTH / (float)WINDOW_HEIGHT;
+  float aspect = (float)app->window_width / (float)app->window_height;
   float clip_near = 0.01f;
   float clip_far = 1000.0f;
   float view_height = 2.0f; // world units visible vertically
@@ -73,6 +75,9 @@ static void init( void ) {
   *app = ( app_data_t ){ 0 };
   GFX_ASSERT( app );
 
+  app->window_width = WINDOW_WIDTH;
+  app->window_height = WINDOW_HEIGHT;
+
   app->cam = ( camera_t ){
     .forward = { 0, 0, 1 },
     .up = { 0, 1, 0 },
@@ -84,10 +89,11 @@ static void init( void ) {
     .size = sizeof( tri_verts ),
   } );
 
-  app->triangle_shader = gfx_create_shader( triangle_shader_desc() );
+  app->geometry_shader = gfx_create_shader( triangle_shader_desc() );
 
-  app->pipeline = gfx_create_pipeline( &( gfx_pipeline_desc ){
-    .shader = app->triangle_shader,
+  app->postprocess_pipeline = gfx_create_pipeline( &( gfx_pipeline_desc ){
+    .shader = app->geometry_shader,
+    .primitive = GFX_PRIMITIVE_TRIANGLES,
   } );
 }
 
@@ -96,6 +102,13 @@ static void frame( const float dt ) {
   while ( gfx_poll_event( &e ) ) {
     if ( e.type == EVENT_KEY_DOWN && e.key.type == KEY_ESCAPE ) {
       gfx_app_request_quit();
+    } else if ( e.type == EVENT_RESIZE ) {
+      int w = e.resize.width;
+      int h = e.resize.height;
+      if ( w > 0 && h > 0 ) {
+        app->window_width = w;
+        app->window_height = h;
+      }
     }
   }
 
@@ -103,12 +116,13 @@ static void frame( const float dt ) {
 
   gfx_bump_reset();
 
-  gfx_begin_render( &( gfx_render ){
-    .colors[0] = { /* ASSUMING SWAHCPAIN ALWAYS FOR NOW */ },
+  gfx_begin_swapchain_render( &( gfx_swapchain_render ){
+    .clear_color = { 0, 0, 0, 1 },
+    .load_action = GFX_LOAD_ACTION_CLEAR,
+    .store_action = GFX_STORE_ACTION_STORE,
   } );
 
   gfx_bump_alloc_t root_alloc = gfx_bump_alloc( sizeof( root_t ), 8 );
-  GFX_ASSERT( ( root_alloc.gpu_addr % 8 ) == 0 );
   root_t *r = (root_t *)root_alloc.cpu_ptr;
 
   *r = ( root_t ){
@@ -118,20 +132,20 @@ static void frame( const float dt ) {
   };
 
   gfx_draw_desc d = { 0 };
-  d.pipeline = app->pipeline;
+  d.pipeline = app->postprocess_pipeline;
   d.root_addr = root_alloc.gpu_addr;
-  d.num_vertices = 3;
+  d.num_elements = 3;
   d.num_instances = 1;
 
   gfx_draw( &d );
 
-  gfx_end_render();
+  gfx_end_swapchain_render();
 }
 
 static void shut( void ) {
   gfx_destroy_buffer( &app->vertex_buffer );
-  gfx_destroy_shader( &app->triangle_shader );
-  gfx_destroy_pipeline( &app->pipeline );
+  gfx_destroy_shader( &app->geometry_shader );
+  gfx_destroy_pipeline( &app->postprocess_pipeline );
   GFX_FREE( app );
 }
 

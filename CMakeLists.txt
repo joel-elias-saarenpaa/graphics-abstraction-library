@@ -242,9 +242,6 @@ if(GFX_BUILD_EXAMPLES)
   target_link_libraries(hello-triangle
       PRIVATE gfx
   )
-  target_include_directories(hello-triangle PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/include/examples
-  )
   gfx_set_backend(hello-triangle
       PLATFORM ${GFX_PLATFORM}
       RENDERER ${GFX_RENDERER}
@@ -257,27 +254,24 @@ if(GFX_BUILD_EXAMPLES)
   )
 
 
-  # # Post Processing Example
-  # add_executable(post-processing
-  #     ${GFX_EXAMPLES_PATH}/post-processing.c
-  # )
-  # target_link_libraries(post-processing
-  #     PRIVATE gfx
-  # )
-  # target_include_directories(post-processing PRIVATE
-  #     ${CMAKE_CURRENT_SOURCE_DIR}/include/examples
-  # )
-  # gfx_set_backend(post-processing
-  #     PLATFORM ${GFX_PLATFORM}
-  #     RENDERER ${GFX_RENDERER}
-  # )
-  # gfx_compile_shaders(post-processing
-  #     SHADERS
-  #         ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/geometry.glsl
-  #         ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/postprocess.glsl
-  #     OUTPUT_DIR
-  #         ${GFX_EXAMPLE_SHADERS_OUT_PATH}/post-processing
-  # )
+  # Post Processing Example
+  add_executable(post-processing
+      ${GFX_EXAMPLES_PATH}/post-processing.c
+  )
+  target_link_libraries(post-processing
+      PRIVATE gfx
+  )
+  gfx_set_backend(post-processing
+      PLATFORM ${GFX_PLATFORM}
+      RENDERER ${GFX_RENDERER}
+  )
+  gfx_compile_shaders(post-processing
+      SHADERS
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/geometry.glsl
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/post-processing/postprocess.glsl
+      OUTPUT_DIR
+          ${GFX_EXAMPLE_SHADERS_OUT_PATH}/post-processing
+  )
 
 
   # # Compute Particles Example

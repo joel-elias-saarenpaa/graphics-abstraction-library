@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define GFX_INVALID_POOL_ID 0
-#define GFX_POOL_MAX_CHUNKS 1024
+#define GFX_POOL_MAX_CHUNKS 65536
 
 typedef struct {
   void *pool;        // raw memory for blocks
@@ -42,5 +42,48 @@ int _gfx_mem_pool_get_num_alive( _gfx_mem_pool_t *mp );
 
 #define _GFX_POOL_GET( pool, id, type )                                        \
   ( (type *)_gfx_pool_ptr( ( pool ), ( id ) ) )
+
+/*
+ * _gfx_heap_t — generic GPU-side slot allocator
+ *
+ * Manages a fixed array of integer indices (e.g. bindless descriptor slots).
+ * Unlike _gfx_mem_pool_t, it owns no memory — it only tracks which
+ * integer slots [0, size) are free or in use. Slots are 0-based so they
+ * can be used directly as dstArrayElement, SRV table offsets, etc.
+ *
+ * Slot 0 is valid here (contrast with pool IDs where 0 == invalid).
+ * Use GFX_INVALID_HEAP_SLOT to indicate "no slot".
+ */
+
+#define GFX_INVALID_HEAP_SLOT UINT32_MAX
+#define GFX_HEAP_MAX_SLOTS 65536
+
+typedef struct {
+  uint32_t free_list[GFX_HEAP_MAX_SLOTS]; /* stack of free slot indices  */
+  uint8_t alive[GFX_HEAP_MAX_SLOTS];      /* 1 if slot is allocated      */
+  uint32_t free_count;                    /* top of free_list stack      */
+  uint32_t size;                          /* total number of slots       */
+} _gfx_heap_t;
+
+/* Initialise heap with `total_slots` slots (must be <= GFX_HEAP_MAX_SLOTS) */
+void _gfx_heap_init( _gfx_heap_t *h, uint32_t total_slots );
+
+/* Reset all slots to free without re-initialising size */
+void _gfx_heap_reset( _gfx_heap_t *h );
+
+/* Allocate the next free slot. Returns GFX_INVALID_HEAP_SLOT if full */
+uint32_t _gfx_heap_alloc( _gfx_heap_t *h );
+
+/* Free a previously allocated slot */
+void _gfx_heap_free( _gfx_heap_t *h, uint32_t slot );
+
+/* Returns 1 if slot is currently allocated, 0 otherwise */
+int _gfx_heap_is_alive( _gfx_heap_t *h, uint32_t slot );
+
+/* Returns number of currently allocated slots */
+int _gfx_heap_get_num_alive( _gfx_heap_t *h );
+
+/* Destroy — no-op for now, here for symmetry with pool and future use */
+void _gfx_heap_destroy( _gfx_heap_t *h );
 
 #endif // GFX_MEMORY_H_

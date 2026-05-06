@@ -7,6 +7,8 @@
 struct GLFWwindow;
 
 typedef struct {
+  int last_w;
+  int last_h;
   struct GLFWwindow *window;
 } _gfx_glfw_state_t;
 

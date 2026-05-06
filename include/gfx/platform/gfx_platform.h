@@ -11,6 +11,7 @@ typedef struct {
   uint32_t height;
   void *( *get_vk_surface )( void *vk_instance );
   const char **( *get_vk_required_instance_extensions )( uint32_t *count );
+  void ( *suspend_while_minimized )();
 #endif
 } _gfx_platform_environment_t;
 

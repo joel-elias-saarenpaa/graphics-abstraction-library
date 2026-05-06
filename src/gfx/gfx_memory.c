@@ -87,30 +87,6 @@ void _gfx_mem_pool_destroy( _gfx_mem_pool_t *mp ) {
   mp->free_count = 0;
 }
 
-// void _gfx_mem_pool_foreach_alive(
-//   _gfx_mem_pool_t *mp, void ( *func )( void *pool_ptr ) )
-// {
-//   GFX_ASSERT( mp );
-//   // uint32_t snapshot[GFX_POOL_MAX_CHUNKS];
-//   // uint32_t count = 0;
-//
-//   for ( uint32_t i = 0; i < mp->size; i++ )
-//   {
-//     if ( mp->alive[i] )
-//     {
-//       _GFX_LOG_DEBUG( "alive!" );
-//
-//       func( _gfx_pool_ptr( mp, i + 1 ) );
-//       // snapshot[count++] = i;
-//     }
-//   }
-//
-//   // for ( uint32_t j = 0; j < count; j++ )
-//   // {
-//   //   func( _gfx_pool_ptr( mp, snapshot[j] + 1 ) );
-//   // }
-// }
-
 int _gfx_mem_pool_get_num_alive( _gfx_mem_pool_t *mp ) {
   GFX_ASSERT( mp );
   uint32_t count = 0;
@@ -121,4 +97,68 @@ int _gfx_mem_pool_get_num_alive( _gfx_mem_pool_t *mp ) {
   }
 
   return count;
+}
+
+void _gfx_heap_init( _gfx_heap_t *h, uint32_t total_slots ) {
+  GFX_ASSERT( h );
+  GFX_ASSERT( total_slots > 0 && total_slots <= GFX_HEAP_MAX_SLOTS );
+
+  h->size = total_slots;
+  _gfx_heap_reset( h );
+}
+
+void _gfx_heap_reset( _gfx_heap_t *h ) {
+  GFX_ASSERT( h );
+
+  memset( h->alive, 0, h->size * sizeof( h->alive[0] ) );
+  h->free_count = h->size;
+
+  /*
+   * Push all slots onto the free stack in reverse order so that
+   * the first alloc returns slot 0, second returns slot 1, etc.
+   * (Mirrors _gfx_mem_pool_init's convention.)
+   */
+  for ( uint32_t i = 0; i < h->size; ++i )
+    h->free_list[i] = h->size - 1 - i;
+}
+
+uint32_t _gfx_heap_alloc( _gfx_heap_t *h ) {
+  GFX_ASSERT( h );
+
+  if ( h->free_count == 0 )
+    return GFX_INVALID_HEAP_SLOT;
+
+  uint32_t slot = h->free_list[--h->free_count];
+  GFX_ASSERT( slot < h->size );
+  GFX_ASSERT( !h->alive[slot] && "double-alloc detected" );
+
+  h->alive[slot] = 1;
+  return slot;
+}
+
+void _gfx_heap_free( _gfx_heap_t *h, uint32_t slot ) {
+  GFX_ASSERT( h );
+  GFX_ASSERT( slot < h->size && "slot out of range" );
+  GFX_ASSERT( h->alive[slot] && "double-free detected" );
+  GFX_ASSERT( h->free_count < h->size );
+
+  h->alive[slot] = 0;
+  h->free_list[h->free_count++] = slot;
+}
+
+int _gfx_heap_is_alive( _gfx_heap_t *h, uint32_t slot ) {
+  GFX_ASSERT( h );
+  GFX_ASSERT( slot < h->size );
+  return (int)h->alive[slot];
+}
+
+int _gfx_heap_get_num_alive( _gfx_heap_t *h ) {
+  GFX_ASSERT( h );
+  return (int)( h->size - h->free_count );
+}
+
+void _gfx_heap_destroy( _gfx_heap_t *h ) {
+  /* Nothing to free — heap owns no memory. Wipe for safety. */
+  GFX_ASSERT( h );
+  memset( h, 0, sizeof( *h ) );
 }

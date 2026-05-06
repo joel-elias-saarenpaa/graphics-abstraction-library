@@ -141,18 +141,8 @@
   ],
   "buildPresets": [
     {
-      "name": "debug-opengl",
-      "configurePreset": "debug-opengl",
-      "jobs": 0
-    },
-    {
       "name": "debug-vulkan",
       "configurePreset": "debug-vulkan",
-      "jobs": 0
-    },
-    {
-      "name": "release-opengl",
-      "configurePreset": "release-opengl",
       "jobs": 0
     },
     {
@@ -161,18 +151,8 @@
       "jobs": 0
     },
     {
-      "name": "fast-debug-opengl",
-      "configurePreset": "fast-debug-opengl",
-      "jobs": 0
-    },
-    {
       "name": "fast-debug-vulkan",
       "configurePreset": "fast-debug-vulkan",
-      "jobs": 0
-    },
-    {
-      "name": "fast-release-opengl",
-      "configurePreset": "fast-release-opengl",
       "jobs": 0
     },
     {

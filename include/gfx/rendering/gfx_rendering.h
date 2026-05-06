@@ -1,6 +1,5 @@
 #ifndef GFX_RENDERING_TYPES_H_
 #define GFX_RENDERING_TYPES_H_
-
 #include "gfx/gfx_memory.h"
 #include "gfx/platform/gfx_platform.h"
 #include <stdint.h>
@@ -9,17 +8,30 @@
 #define GFX_MAX_FRAMES_IN_FLIGHT 2
 #define BUMP_SIZE ( 4 * 1024 * 1024 ) /* 4 MB per frame for root structs */
 #define MAX_BINDLESS_TEX 4096
+#define MAX_BINDLESS_SAMP 64
 #define GFX_MAX_COLOR_ATTACHMENTS 8
 
 enum {
-  BUFFER_POOL = 0,
-  SHADER_POOL = 1,
-  PIPELINE_POOL = 2,
-  NUM_POOLS = 3,
+  IMAGE_POOL = 0,
+  VIEW_POOL = 1,
+  SAMPLER_POOL = 2,
+  BUFFER_POOL = 3,
+  SHADER_POOL = 4,
+  PIPELINE_POOL = 5,
+  NUM_POOLS = 6,
 };
 
 extern _gfx_mem_pool_t **_pools;
 
+typedef struct {
+  uint32_t id;
+} gfx_image;
+typedef struct {
+  uint32_t id;
+} gfx_view;
+typedef struct {
+  uint32_t id;
+} gfx_sampler;
 typedef struct {
   uint32_t id;
 } gfx_buffer;
@@ -30,6 +42,9 @@ typedef struct {
   uint32_t id;
 } gfx_pipeline;
 
+struct _gfx_image_t;
+struct _gfx_view_t;
+struct _gfx_sampler_t;
 struct _gfx_buffer_t;
 struct _gfx_shader_t;
 struct _gfx_pipeline_t;
@@ -131,6 +146,35 @@ typedef enum {
   GFX_STORE_ACTION_INVALIDATE,
 } gfx_store_action;
 
+typedef enum {
+  GFX_IMAGETYPE_2D,
+  GFX_IMAGETYPE_CUBE,
+  GFX_IMAGETYPE_3D,
+  GFX_IMAGETYPE_ARRAY,
+} gfx_image_type;
+
+typedef enum {
+  GFX_VIEWTYPE_INVALID,
+  GFX_VIEWTYPE_STORAGEBUFFER,
+  GFX_VIEWTYPE_STORAGEIMAGE,
+  GFX_VIEWTYPE_TEXTURE,
+  GFX_VIEWTYPE_COLOR_ATTACHMENT,
+  GFX_VIEWTYPE_RESOLVE_ATTACHMENT,
+  GFX_VIEWTYPE_DEPTHSTENCIL_ATTACHMENT,
+} gfx_view_type;
+
+typedef enum {
+  GFX_FILTER_NEAREST,
+  GFX_FILTER_LINEAR,
+} gfx_filter;
+
+typedef enum {
+  GFX_WRAP_REPEAT,
+  GFX_WRAP_CLAMP_TO_EDGE,
+  GFX_WRAP_CLAMP_TO_BORDER,
+  GFX_WRAP_MIRRORED_REPEAT,
+} gfx_wrap;
+
 typedef struct {
   bool enabled;
   gfx_blend_factor src_factor_rgb;
@@ -160,14 +204,14 @@ typedef struct {
 } gfx_color_attachment_desc;
 
 typedef struct {
-  // gfx_view view;
+  gfx_view view;
   gfx_load_action load_action;
   vec4_t clear_color;
   gfx_store_action store_action;
 } gfx_color_attachment;
 
 typedef struct {
-  // gfx_view view;
+  gfx_view view;
 
   gfx_load_action depth_load_action;
   float depth_clear_value;
@@ -193,6 +237,44 @@ typedef struct {
 /* Returns {cpu_ptr, gpu_addr} for 'size' bytes aligned to 'align'. */
 gfx_bump_alloc_t gfx_bump_alloc( uint32_t size, uint32_t align );
 void gfx_bump_reset( void );
+
+typedef struct {
+  bool is_swapchain;
+  const void *data;
+  size_t size;
+  int width;
+  int height;
+  int sample_count;
+  gfx_image_type image_type;
+  gfx_pixel_format pixel_format;
+} gfx_image_desc;
+gfx_image gfx_create_image( const gfx_image_desc *desc );
+void gfx_destroy_image( gfx_image *image );
+
+typedef struct {
+  gfx_image image;
+  gfx_view_type view_type;
+} gfx_view_desc;
+gfx_view gfx_create_view( const gfx_view_desc *desc );
+void gfx_destroy_view( gfx_view *view );
+uint32_t gfx_get_texture_heap_idx( const gfx_view *view );
+
+typedef struct {
+  gfx_filter min_filter;
+  gfx_filter mag_filter;
+  gfx_filter mipmap_filter;
+  gfx_wrap wrap_u;
+  gfx_wrap wrap_v;
+  gfx_wrap wrap_w;
+  float min_lod;
+  float max_lod;
+  gfx_compare_func tex_compare;
+  uint32_t max_anistropy;
+  // TODO: border color
+} gfx_sampler_desc;
+gfx_sampler gfx_create_sampler( const gfx_sampler_desc *desc );
+void gfx_destroy_sampler( gfx_sampler *sampler );
+uint32_t gfx_get_sampler_heap_idx( const gfx_sampler *sampler );
 
 typedef struct {
   const void *data;
@@ -258,14 +340,24 @@ typedef struct {
   gfx_color_attachment colors[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_color_attachment resolves[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_depthstencil_attachment depthstencils;
-} gfx_render;
-void gfx_begin_render( const gfx_render *pass );
-void gfx_end_render( void );
+} gfx_offscreen_render;
+void gfx_begin_offscreen_render( const gfx_offscreen_render *render );
+void gfx_end_offscreen_render( void );
+
+typedef struct {
+  vec4_t viewport_rect;
+  vec4_t scissor_rect;
+  gfx_load_action load_action;
+  vec4_t clear_color;
+  gfx_store_action store_action;
+} gfx_swapchain_render;
+void gfx_begin_swapchain_render( const gfx_swapchain_render *render );
+void gfx_end_swapchain_render( void );
 
 typedef struct {
   gfx_pipeline pipeline;
   uint64_t root_addr;
-  uint32_t num_vertices;
+  uint32_t num_elements;
   uint32_t num_instances;
 } gfx_draw_desc;
 void gfx_draw( const gfx_draw_desc *desc );

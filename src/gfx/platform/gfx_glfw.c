@@ -549,6 +549,15 @@ const char **_gfx_glfw_get_vk_required_instance_ext( uint32_t *count ) {
   return glfwGetRequiredInstanceExtensions( count );
 }
 
+void _gfx_glfw_suspend_while_minimized() {
+  int width = 0, height = 0;
+  glfwGetFramebufferSize( _GFX_GLFW_STATE->window, &width, &height );
+  while ( width == 0 || height == 0 ) {
+    glfwGetFramebufferSize( _GFX_GLFW_STATE->window, &width, &height );
+    glfwWaitEvents();
+  }
+}
+
 #endif
 
 _gfx_platform_environment_t
@@ -564,6 +573,8 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
   GFX_ASSERT( _GFX_GLFW_STATE );
 
   *_GFX_GLFW_STATE = ( _gfx_glfw_state_t ){ 0 };
+  _GFX_GLFW_STATE->last_w = width;
+  _GFX_GLFW_STATE->last_h = height;
 
   glfwSetErrorCallback( _gfx_glfw_error_callback );
   glfwInit();
@@ -579,7 +590,7 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
 
   // Because handling resized windows takes special care that we'll look into
   // later, disable it for now with another window hint call:
-  glfwWindowHint( GLFW_RESIZABLE, GLFW_FALSE );
+  // glfwWindowHint( GLFW_RESIZABLE, GLFW_FALSE );
 #endif
 
   _GFX_GLFW_STATE->window =
@@ -598,6 +609,7 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
 #elif defined( GFX_VULKAN )
   e.get_vk_surface = _gfx_glfw_get_vk_surface;
   e.get_vk_required_instance_extensions = glfwGetRequiredInstanceExtensions;
+  e.suspend_while_minimized = _gfx_glfw_suspend_while_minimized;
 #endif
 
   return e;
@@ -616,6 +628,20 @@ void _gfx_glfw_platform_begin_frame() {
   glfwMakeContextCurrent( _GFX_GLFW_STATE->window );
 #elif defined( GFX_VULKAN )
 #endif
+
+  int w, h;
+  glfwGetFramebufferSize( _GFX_GLFW_STATE->window, &w, &h );
+  if ( w != _GFX_GLFW_STATE->last_w || h != _GFX_GLFW_STATE->last_h ) {
+    _GFX_GLFW_STATE->last_w = w;
+    _GFX_GLFW_STATE->last_h = h;
+    gfx_event_t e = {
+      .type = EVENT_RESIZE,
+      .resize = { (uint32_t)w, (uint32_t)h },
+    };
+    if ( !_gfx_event_queue_push( &e ) ) {
+      _GFX_LOG_WARN( "PLATFORM EVENT QUEUE IS FULL" );
+    }
+  }
 }
 
 void _gfx_glfw_platform_end_frame() {

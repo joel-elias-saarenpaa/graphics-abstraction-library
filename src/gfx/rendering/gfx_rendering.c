@@ -8,14 +8,20 @@
 #endif
 
 static size_t _pool_block_sizes[NUM_POOLS] = {
+  [IMAGE_POOL] = sizeof( _gfx_image_t ),
+  [VIEW_POOL] = sizeof( _gfx_view_t ),
+  [SAMPLER_POOL] = sizeof( _gfx_sampler_t ),
   [BUFFER_POOL] = sizeof( _gfx_buffer_t ),
   [SHADER_POOL] = sizeof( _gfx_shader_t ),
   [PIPELINE_POOL] = sizeof( _gfx_pipeline_t ),
 };
 
 static uint32_t _pool_total_chunks[NUM_POOLS] = {
+  [IMAGE_POOL] = MAX_BINDLESS_TEX,
+  [VIEW_POOL] = MAX_BINDLESS_TEX,
+  [SAMPLER_POOL] = MAX_BINDLESS_SAMP,
   [BUFFER_POOL] = 4096,
-  [SHADER_POOL] = 4096,
+  [SHADER_POOL] = 64,
   [PIPELINE_POOL] = 64,
 };
 
@@ -40,6 +46,9 @@ _gfx_mem_pool_t **_pools = NULL;
     return obj;                                                                \
   }
 
+GFX_DEFINE_POOL_HELPER_IMPL( image, image, IMAGE_POOL )
+GFX_DEFINE_POOL_HELPER_IMPL( view, view, VIEW_POOL )
+GFX_DEFINE_POOL_HELPER_IMPL( sampler, sampler, SAMPLER_POOL )
 GFX_DEFINE_POOL_HELPER_IMPL( buffer, buffer, BUFFER_POOL )
 GFX_DEFINE_POOL_HELPER_IMPL( shader, shader, SHADER_POOL )
 GFX_DEFINE_POOL_HELPER_IMPL( pipeline, pipeline, PIPELINE_POOL )
@@ -70,6 +79,7 @@ gfx_bump_alloc_t gfx_bump_alloc( uint32_t size, uint32_t align ) {
   return _gfx_vk_bump_alloc( size, align );
 #endif
   GFX_ASSERT( 0 );
+
   return ( gfx_bump_alloc_t ){ 0 };
 }
 void gfx_bump_reset( void ) {
@@ -77,6 +87,99 @@ void gfx_bump_reset( void ) {
   GFX_ASSERT( 0 );
 #elif defined( GFX_VULKAN )
   _gfx_vk_bump_reset();
+#endif
+}
+
+gfx_image gfx_create_image( const gfx_image_desc *desc ) {
+  uint32_t id = _gfx_alloc_image();
+  _gfx_image_t *image = _gfx_get_image_ptr( id );
+  *image = ( _gfx_image_t ){ 0 };
+
+#if defined( GFX_OPENGL )
+  _gfx_gl_create_image( image, desc );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_create_image( image, desc );
+#endif
+
+  return ( gfx_image ){ id };
+}
+void gfx_destroy_image( gfx_image *image ) {
+  _gfx_image_t *_image = _gfx_get_image_ptr( image->id );
+#if defined( GFX_OPENGL )
+  _gfx_gl_destroy_image( _image );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_destroy_image( _image );
+#endif
+  _gfx_free_image( image->id );
+  image->id = GFX_INVALID_POOL_ID;
+}
+
+gfx_view gfx_create_view( const gfx_view_desc *desc ) {
+  uint32_t id = _gfx_alloc_view();
+  _gfx_view_t *view = _gfx_get_view_ptr( id );
+  *view = ( _gfx_view_t ){ 0 };
+#if defined( GFX_OPENGL )
+  _gfx_gl_create_view( view, desc );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_create_view( view, desc );
+#endif
+  return ( gfx_view ){ id };
+}
+void gfx_destroy_view( gfx_view *view ) {
+  _gfx_view_t *_view = _gfx_get_view_ptr( view->id );
+
+#if defined( GFX_OPENGL )
+  _gfx_gl_destroy_view( _view );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_destroy_view( _view );
+#endif
+
+  _gfx_free_view( view->id );
+  view->id = GFX_INVALID_POOL_ID;
+}
+uint32_t gfx_get_texture_heap_idx( const gfx_view *view ) {
+  _gfx_view_t *_view = _gfx_get_view_ptr( view->id );
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  return _gfx_vk_get_texture_heap_idx( _view );
+#endif
+}
+
+gfx_sampler gfx_create_sampler( const gfx_sampler_desc *desc ) {
+  uint32_t id = _gfx_alloc_sampler();
+  _gfx_sampler_t *sampler = _gfx_get_sampler_ptr( id );
+  *sampler = ( _gfx_sampler_t ){ 0 };
+
+#if defined( GFX_OPENGL )
+  _gfx_gl_create_sampler( sampler, desc );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_create_sampler( sampler, desc );
+#endif
+
+  return ( gfx_sampler ){ id };
+}
+void gfx_destroy_sampler( gfx_sampler *sampler ) {
+  if ( sampler->id == GFX_INVALID_POOL_ID )
+    return;
+
+  _gfx_sampler_t *_sampler = _gfx_get_sampler_ptr( sampler->id );
+
+#if defined( GFX_OPENGL )
+  _gfx_gl_destroy_sampler( _sampler );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_destroy_sampler( _sampler );
+#endif
+
+  _gfx_free_sampler( sampler->id );
+  sampler->id = GFX_INVALID_POOL_ID;
+}
+uint32_t gfx_get_sampler_heap_idx( const gfx_sampler *sampler ) {
+  _gfx_sampler_t *_sampler = _gfx_get_sampler_ptr( sampler->id );
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  return _gfx_vk_get_sampler_heap_idx( _sampler );
 #endif
 }
 
@@ -156,18 +259,33 @@ void gfx_destroy_pipeline( gfx_pipeline *pipeline ) {
   pipeline->id = GFX_INVALID_POOL_ID;
 }
 
-void gfx_begin_render( const gfx_render *render ) {
+void gfx_begin_offscreen_render( const gfx_offscreen_render *render ) {
 #if defined( GFX_OPENGL )
-  // _gfx_gl_begin_render( render );
+  GFX_ASSERT( 0 );
 #elif defined( GFX_VULKAN )
-  _gfx_vk_begin_render( render );
+  _gfx_vk_begin_offscreen_render( render );
 #endif
 }
-void gfx_end_render( void ) {
+void gfx_end_offscreen_render( void ) {
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_end_offscreen_render();
+#endif
+}
+
+void gfx_begin_swapchain_render( const gfx_swapchain_render *render ) {
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_begin_swapchain_render( render );
+#endif
+}
+void gfx_end_swapchain_render( void ) {
 #if defined( GFX_OPENGL )
   // _gfx_gl_end_render();
 #elif defined( GFX_VULKAN )
-  _gfx_vk_end_render();
+  _gfx_vk_end_swapchain_render();
 #endif
 }
 

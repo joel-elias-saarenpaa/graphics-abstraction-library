@@ -10,6 +10,25 @@
 #include <vulkan/vulkan.h>
 
 typedef struct {
+  VkImage vk_image;
+  VkDeviceMemory vk_mem;
+  VkFormat vk_format;
+  VkImageLayout vk_layout;
+  VkExtent3D vk_extent;
+} _gfx_image_t;
+
+typedef struct {
+  VkImageView vk_view;
+  gfx_image image_ref;
+  uint32_t heap_idx;
+} _gfx_view_t;
+
+typedef struct {
+  VkSampler vk_sampler;
+  uint32_t heap_idx;
+} _gfx_sampler_t;
+
+typedef struct {
   VkBuffer vk_buf;
   VkDeviceMemory vk_mem;
   VkDeviceAddress vk_addr;
@@ -42,6 +61,8 @@ typedef struct {
 } _gfx_pipeline_t;
 
 typedef struct {
+  const _gfx_platform_environment_t *e;
+
   /* Core Vulkan */
   VkInstance instance;
   VkDebugUtilsMessengerEXT debug_messenger;
@@ -66,6 +87,8 @@ typedef struct {
   VkDescriptorPool desc_pool;
   VkDescriptorSetLayout desc_layout;
   VkDescriptorSet desc_set;
+  _gfx_heap_t texture_idx_heap;
+  _gfx_heap_t sampler_idx_heap;
 
   /* Per-frame resources */
   struct {
@@ -78,8 +101,16 @@ typedef struct {
     gfx_bump_allocator_t bump;
   } frames[GFX_MAX_FRAMES_IN_FLIGHT];
 
+  bool skip_frame;
   uint32_t frame_idx; /* 0 .. FRAMES_IN_FLIGHT-1 (ring) */
   uint64_t total_frames;
+
+  /* Offscreen rendering */
+  struct {
+    gfx_color_attachment colors[GFX_MAX_COLOR_ATTACHMENTS];
+    uint32_t num_color_attachments;
+  } offscreen_render;
+
 } _gfx_vk_state_t;
 
 static _gfx_vk_state_t *_vk;
@@ -191,6 +222,84 @@ static VkFormat _gfx_vk_pixel_format( gfx_pixel_format f ) {
   return VK_FORMAT_UNDEFINED;
 }
 
+static VkAttachmentLoadOp _gfx_vk_load_op( gfx_load_action a ) {
+  switch ( a ) {
+  case GFX_LOAD_ACTION_CLEAR:
+    return VK_ATTACHMENT_LOAD_OP_CLEAR;
+  case GFX_LOAD_ACTION_LOAD:
+    return VK_ATTACHMENT_LOAD_OP_LOAD;
+  case GFX_LOAD_ACTION_INVALIDATE:
+    return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  }
+  return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+}
+
+static VkAttachmentStoreOp _gfx_vk_store_op( gfx_store_action a ) {
+  switch ( a ) {
+  case GFX_STORE_ACTION_STORE:
+    return VK_ATTACHMENT_STORE_OP_STORE;
+  case GFX_STORE_ACTION_INVALIDATE:
+    return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  }
+  return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+}
+
+static VkFilter _gfx_vk_filter( gfx_filter f ) {
+  switch ( f ) {
+  case GFX_FILTER_NEAREST:
+    return VK_FILTER_NEAREST;
+  case GFX_FILTER_LINEAR:
+    return VK_FILTER_LINEAR;
+  }
+  return VK_FILTER_LINEAR;
+}
+
+static VkSamplerMipmapMode _gfx_vk_mipmap_mode( gfx_filter f ) {
+  switch ( f ) {
+  case GFX_FILTER_NEAREST:
+    return VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  case GFX_FILTER_LINEAR:
+    return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  }
+  return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+}
+
+static VkSamplerAddressMode _gfx_vk_wrap( gfx_wrap w ) {
+  switch ( w ) {
+  case GFX_WRAP_REPEAT:
+    return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  case GFX_WRAP_CLAMP_TO_EDGE:
+    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  case GFX_WRAP_CLAMP_TO_BORDER:
+    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  case GFX_WRAP_MIRRORED_REPEAT:
+    return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+  }
+  return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+}
+
+static VkCompareOp _gfx_vk_compare_op( gfx_compare_func f ) {
+  switch ( f ) {
+  case GFX_COMPARE_NEVER:
+    return VK_COMPARE_OP_NEVER;
+  case GFX_COMPARE_LESS:
+    return VK_COMPARE_OP_LESS;
+  case GFX_COMPARE_EQUAL:
+    return VK_COMPARE_OP_EQUAL;
+  case GFX_COMPARE_LEQUAL:
+    return VK_COMPARE_OP_LESS_OR_EQUAL;
+  case GFX_COMPARE_GREATER:
+    return VK_COMPARE_OP_GREATER;
+  case GFX_COMPARE_NEQUAL:
+    return VK_COMPARE_OP_NOT_EQUAL;
+  case GFX_COMPARE_GEQUAL:
+    return VK_COMPARE_OP_GREATER_OR_EQUAL;
+  case GFX_COMPARE_ALWAYS:
+    return VK_COMPARE_OP_ALWAYS;
+  }
+  return VK_COMPARE_OP_ALWAYS;
+}
+
 static uint32_t _gfx_vk_find_memory( uint32_t type_bits,
                                      VkMemoryPropertyFlags props ) {
   VkPhysicalDeviceMemoryProperties mp;
@@ -270,6 +379,234 @@ static void _gfx_vk_end_once( VkCommandBuffer cb ) {
   vkQueueSubmit( _vk->queue, 1, &si, VK_NULL_HANDLE );
   vkQueueWaitIdle( _vk->queue );
   vkFreeCommandBuffers( _vk->dev, _vk->frames[0].cmd_pool, 1, &cb );
+}
+
+void _gfx_vk_create_image( _gfx_image_t *image, const gfx_image_desc *desc ) {
+  VkDeviceSize sz = desc->size;
+
+  VkExtent3D extent = {
+    desc->width,
+    desc->height,
+    1,
+  };
+
+  VkImageCreateInfo ici = {
+    .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+    .imageType = VK_IMAGE_TYPE_2D, // TODO: get image type from desc
+    .format = _gfx_vk_pixel_format( desc->pixel_format ),
+    .extent = extent,
+    .mipLevels = 1,
+    .arrayLayers = 1,
+    .samples = VK_SAMPLE_COUNT_1_BIT,
+    .tiling = VK_IMAGE_TILING_OPTIMAL,
+    .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+    .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+  };
+  VK_CHECK( vkCreateImage( _vk->dev, &ici, NULL, &image->vk_image ) );
+
+  image->vk_format = _gfx_vk_pixel_format( desc->pixel_format );
+  image->vk_extent = extent;
+
+  VkMemoryRequirements mr;
+  vkGetImageMemoryRequirements( _vk->dev, image->vk_image, &mr );
+  VkMemoryAllocateInfo ai = {
+    .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+    .allocationSize = mr.size,
+    .memoryTypeIndex = _gfx_vk_find_memory(
+      mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT ),
+  };
+  VK_CHECK( vkAllocateMemory( _vk->dev, &ai, NULL, &image->vk_mem ) );
+  VK_CHECK( vkBindImageMemory( _vk->dev, image->vk_image, image->vk_mem, 0 ) );
+
+  if ( desc->data && desc->size > 0 ) {
+    VkBuffer stg_buf;
+    VkDeviceMemory stg_mem;
+    _gfx_vk_create_vk_buffer( sz, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                              &stg_buf, &stg_mem, NULL );
+    void *p;
+    vkMapMemory( _vk->dev, stg_mem, 0, sz, 0, &p );
+    memcpy( p, desc->data, sz );
+    vkUnmapMemory( _vk->dev, stg_mem );
+
+    VkCommandBuffer cb = _gfx_vk_begin_once();
+
+    VkImageMemoryBarrier2 b1 = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+      .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+      .srcAccessMask = VK_ACCESS_2_NONE,
+      .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+      .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .image = image->vk_image,
+      .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+    };
+    VkDependencyInfo di1 = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+      .imageMemoryBarrierCount = 1,
+      .pImageMemoryBarriers = &b1,
+    };
+    vkCmdPipelineBarrier2( cb, &di1 );
+
+    VkBufferImageCopy region = {
+      .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+      .imageExtent = { desc->width, desc->height, 1 },
+    };
+    vkCmdCopyBufferToImage( cb, stg_buf, image->vk_image,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region );
+
+    VkImageMemoryBarrier2 b2 = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+      .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+      .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+      .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+      .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+      .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+      .image = image->vk_image,
+      .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+    };
+    VkDependencyInfo di2 = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+      .imageMemoryBarrierCount = 1,
+      .pImageMemoryBarriers = &b2,
+    };
+    vkCmdPipelineBarrier2( cb, &di2 );
+
+    _gfx_vk_end_once( cb );
+    vkDestroyBuffer( _vk->dev, stg_buf, NULL );
+    vkFreeMemory( _vk->dev, stg_mem, NULL );
+
+    image->vk_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  } else {
+    image->vk_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  }
+}
+void _gfx_vk_destroy_image( _gfx_image_t *image ) {
+  vkDeviceWaitIdle( _vk->dev );
+  vkDestroyImage( _vk->dev, image->vk_image, NULL );
+  vkFreeMemory( _vk->dev, image->vk_mem, NULL );
+}
+
+void _gfx_vk_create_view( _gfx_view_t *view, const gfx_view_desc *desc ) {
+  GFX_ASSERT( desc->image.id != GFX_INVALID_POOL_ID );
+  _gfx_image_t *image =
+    _GFX_POOL_GET( _pools[IMAGE_POOL], desc->image.id, _gfx_image_t );
+  GFX_ASSERT( image );
+
+  VkImageViewCreateInfo vi = {
+    .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+    .image = image->vk_image,
+    .viewType = VK_IMAGE_VIEW_TYPE_2D, // TODO: get viewtype from desc
+    .format = image->vk_format,
+    .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+  };
+  VK_CHECK( vkCreateImageView( _vk->dev, &vi, NULL, &view->vk_view ) );
+
+  uint32_t slot = _gfx_heap_alloc( &_vk->texture_idx_heap );
+  GFX_ASSERT( slot != GFX_INVALID_HEAP_SLOT && "bindless texture heap full" );
+  view->heap_idx = slot;
+
+  /* Write specifically to the Texture Heap (binding 1) */
+  VkDescriptorImageInfo img_info = {
+    .imageView = view->vk_view,
+    .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+  };
+  VkWriteDescriptorSet write_img = {
+    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+    .dstSet = _vk->desc_set,
+    .dstBinding = 1,
+    .dstArrayElement = slot, /* heap slot */
+    .descriptorCount = 1,
+    .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+    .pImageInfo = &img_info,
+  };
+
+  vkUpdateDescriptorSets( _vk->dev, 1, &write_img, 0, NULL ); // TODO: Make
+  // create_view into create_view(s)
+
+  view->image_ref = desc->image;
+}
+void _gfx_vk_destroy_view( _gfx_view_t *view ) {
+  vkDeviceWaitIdle( _vk->dev );
+  vkDestroyImageView( _vk->dev, view->vk_view, NULL );
+  _gfx_heap_free( &_vk->texture_idx_heap, view->heap_idx );
+  view->heap_idx = GFX_INVALID_HEAP_SLOT;
+}
+uint32_t _gfx_vk_get_texture_heap_idx( const _gfx_view_t *view ) {
+  return view->heap_idx;
+}
+
+void _gfx_vk_create_sampler( _gfx_sampler_t *sampler,
+                             const gfx_sampler_desc *desc ) {
+  // VkBool32 anisotropy_enable = VK_FALSE;
+  // float max_anisotropy = 1.0f;
+  // if ( desc->max_anistropy > 1 ) {
+  //   float device_max =
+  //     _vk->physical_device_properties.limits.maxSamplerAnisotropy;
+  //   max_anisotropy = (float)desc->max_anistropy > device_max
+  //                      ? device_max
+  //                      : (float)desc->max_anistropy;
+  //   anisotropy_enable = VK_TRUE;
+  // }
+
+  VkBool32 compare_enable =
+    desc->tex_compare != GFX_COMPARE_ALWAYS ? VK_TRUE : VK_FALSE;
+
+  VkSamplerCreateInfo si = { 0 };
+  si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+  si.magFilter = _gfx_vk_filter( desc->mag_filter );
+  si.minFilter = _gfx_vk_filter( desc->min_filter );
+  si.mipmapMode = _gfx_vk_mipmap_mode( desc->mipmap_filter );
+  si.addressModeU = _gfx_vk_wrap( desc->wrap_u );
+  si.addressModeV = _gfx_vk_wrap( desc->wrap_v );
+  si.addressModeW = _gfx_vk_wrap( desc->wrap_w );
+
+  // si.anisotropyEnable = anisotropy_enable;
+  // si.maxAnisotropy = max_anisotropy;
+
+  si.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+  si.unnormalizedCoordinates = VK_FALSE;
+
+  si.compareEnable = compare_enable;
+
+  si.compareOp = _gfx_vk_compare_op( desc->tex_compare );
+  si.mipLodBias = 0.0f;
+  si.minLod = desc->min_lod;
+  si.maxLod = desc->max_lod;
+  VK_CHECK( vkCreateSampler( _vk->dev, &si, NULL, &sampler->vk_sampler ) );
+
+  uint32_t slot = _gfx_heap_alloc( &_vk->sampler_idx_heap );
+  GFX_ASSERT( slot != GFX_INVALID_HEAP_SLOT && "bindless sampler heap full" );
+  sampler->heap_idx = slot;
+
+  /* Write specifically to the Sampler Heap (binding 0) */
+  VkDescriptorImageInfo samp_info = {
+    .sampler = sampler->vk_sampler,
+  };
+  VkWriteDescriptorSet write_samp = {
+    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+    .dstSet = _vk->desc_set,
+    .dstBinding = 0,
+    .dstArrayElement = slot, /* heap slot */
+    .descriptorCount = 1,
+    .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+    .pImageInfo = &samp_info,
+  };
+
+  vkUpdateDescriptorSets( _vk->dev, 1, &write_samp, 0, NULL );
+}
+void _gfx_vk_destroy_sampler( _gfx_sampler_t *sampler ) {
+  vkDeviceWaitIdle( _vk->dev );
+  vkDestroySampler( _vk->dev, sampler->vk_sampler, NULL );
+  _gfx_heap_free( &_vk->sampler_idx_heap, sampler->heap_idx );
+  sampler->heap_idx = GFX_INVALID_HEAP_SLOT;
+}
+uint32_t _gfx_vk_get_sampler_heap_idx( const _gfx_sampler_t *sampler ) {
+  return sampler->heap_idx;
 }
 
 void _gfx_vk_create_buffer( _gfx_buffer_t *buffer,
@@ -503,7 +840,7 @@ void _gfx_vk_create_pipeline( _gfx_pipeline_t *pipeline,
       num_color_attachments++;
     }
 
-    _GFX_LOG_DEBUG( "num_color_attachments: %i", num_color_attachments );
+    // _GFX_LOG_DEBUG( "num_color_attachments: %i", num_color_attachments );
     VkFormat color_attachment_formats[GFX_MAX_COLOR_ATTACHMENTS];
     if ( num_color_attachments > 0 ) {
       uint32_t j = 0;
@@ -581,6 +918,7 @@ gfx_bump_alloc_t _gfx_vk_bump_alloc( uint32_t size, uint32_t align ) {
   uint32_t off = ( b->offset + align - 1 ) & ~( align - 1 );
   GFX_ASSERT( off + size <= b->capacity );
   b->offset = off + size;
+  GFX_ASSERT( ( ( b->gpu_base_addr + off ) % align ) == 0 );
   return ( gfx_bump_alloc_t ){ b->cpu_base_ptr + off, b->gpu_base_addr + off };
 }
 
@@ -679,7 +1017,7 @@ void _gfx_vk_select_physical_device( void ) {
       _vk->phys_dev = devs[i];
       VkPhysicalDeviceProperties props;
       vkGetPhysicalDeviceProperties( devs[i], &props );
-      printf( "[no-api] GPU: %s\n", props.deviceName );
+      // printf( "[no-api] GPU: %s\n", props.deviceName );
       break;
     }
   }
@@ -833,6 +1171,16 @@ void _gfx_vk_destroy_swapchain( void ) {
   GFX_FREE( _vk->sc_views );
 }
 
+void _gfx_vk_recreate_swapchain( void ) {
+  vkDeviceWaitIdle( _vk->dev );
+
+  // Handle minimization, wait until window has size again
+  _vk->e->suspend_while_minimized();
+
+  _gfx_vk_destroy_swapchain();
+  _gfx_vk_create_swapchain( _vk->e );
+}
+
 void _gfx_vk_create_per_frame_resoures( void ) {
   for ( int i = 0; i < GFX_MAX_FRAMES_IN_FLIGHT; i++ ) {
     VkCommandPoolCreateInfo pi = {
@@ -883,8 +1231,8 @@ void _gfx_vk_create_per_frame_resoures( void ) {
       .offset = 0,
       .capacity = BUMP_SIZE,
     };
-    _GFX_LOG_DEBUG( "[no-api] Frame %d bump GPU base = 0x%016llx\n", i,
-                    (unsigned long long)gpu_addr );
+    // _GFX_LOG_DEBUG( "[no-api] Frame %d bump GPU base = 0x%016llx\n", i,
+    //                 (unsigned long long)gpu_addr );
   }
 }
 void _gfx_vk_destroy_per_frame_resoures( void ) {
@@ -899,49 +1247,59 @@ void _gfx_vk_destroy_per_frame_resoures( void ) {
 }
 
 void _gfx_vk_create_bindless_descriptors( void ) {
-  /* Descriptor pool with a big variable-count sampler array */
-  VkDescriptorPoolSize pool_size = {
-    .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-    .descriptorCount = MAX_BINDLESS_TEX,
+  _gfx_heap_init( &_vk->sampler_idx_heap, MAX_BINDLESS_SAMP );
+  _gfx_heap_init( &_vk->texture_idx_heap, MAX_BINDLESS_TEX );
+
+  /* Descriptor pool allocating capacity for both samplers and textures */
+  VkDescriptorPoolSize pool_sizes[2] = {
+    { VK_DESCRIPTOR_TYPE_SAMPLER, MAX_BINDLESS_SAMP },
+    { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_BINDLESS_TEX },
   };
   VkDescriptorPoolCreateInfo pi = {
     .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
     .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
     .maxSets = 1,
-    .poolSizeCount = 1,
-    .pPoolSizes = &pool_size,
+    .poolSizeCount = 2,
+    .pPoolSizes = pool_sizes,
   };
   VK_CHECK( vkCreateDescriptorPool( _vk->dev, &pi, NULL, &_vk->desc_pool ) );
 
-  /* Layout: set 0, binding 0 = sampler2D textures[] (unbounded) */
-  VkDescriptorBindingFlags bind_flags =
+  /*
+   * Layout:
+   * set 0, binding 0 = sampler   samplers[] (Fixed capacity)
+   * set 0, binding 1 = texture2D textures[] (Variable unbounded capacity)
+   */
+  VkDescriptorBindingFlags bind_flags[2] = {
     VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
-    VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
-    VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+      VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+    /* Variable count can only be applied to the HIGHEST numbered binding */
+    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+      VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+      VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT };
 
   VkDescriptorSetLayoutBindingFlagsCreateInfo bflags = {
     .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-    .bindingCount = 1,
-    .pBindingFlags = &bind_flags,
+    .bindingCount = 2,
+    .pBindingFlags = bind_flags,
   };
-  VkDescriptorSetLayoutBinding binding = {
-    .binding = 0,
-    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-    .descriptorCount = MAX_BINDLESS_TEX,
-    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+  VkDescriptorSetLayoutBinding bindings[2] = {
+    { 0, VK_DESCRIPTOR_TYPE_SAMPLER, MAX_BINDLESS_SAMP,
+      VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+    { 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_BINDLESS_TEX,
+      VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
   };
   VkDescriptorSetLayoutCreateInfo li = {
     .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
     .pNext = &bflags,
     .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-    .bindingCount = 1,
-    .pBindings = &binding,
+    .bindingCount = 2,
+    .pBindings = bindings,
   };
   VK_CHECK(
     vkCreateDescriptorSetLayout( _vk->dev, &li, NULL, &_vk->desc_layout ) );
 
-  /* Allocate the single descriptor set */
-  uint32_t var_count = MAX_BINDLESS_TEX;
+  /* Allocate the single descriptor set (variable size applies to binding 1) */
+  uint32_t var_count = MAX_BINDLESS_TEX; /* Applies to binding 1 */
   VkDescriptorSetVariableDescriptorCountAllocateInfo var_info = {
     .sType =
       VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO,
@@ -961,16 +1319,19 @@ void _gfx_vk_destroy_bindless_descriptors( void ) {
   vkDeviceWaitIdle( _vk->dev );
   vkDestroyDescriptorPool( _vk->dev, _vk->desc_pool, NULL );
   vkDestroyDescriptorSetLayout( _vk->dev, _vk->desc_layout, NULL );
+
+  _gfx_heap_destroy( &_vk->sampler_idx_heap );
+  _gfx_heap_destroy( &_vk->texture_idx_heap );
 }
 
 void _gfx_vk_rendering_begin_frame( void ) {
-  VkResult result = { 0 };
   int fi = _vk->frame_idx;
   VkFence fence = _vk->frames[fi].in_flight;
 
   vkWaitForFences( _vk->dev, 1, &fence, VK_TRUE, UINT64_MAX );
   vkResetFences( _vk->dev, 1, &fence );
 
+  VkResult result = { 0 };
   result = vkAcquireNextImageKHR(
     _vk->dev, _vk->swapchain, UINT64_MAX,
     _vk->image_avail_semas[fi], // Use current frame's wait
@@ -978,6 +1339,11 @@ void _gfx_vk_rendering_begin_frame( void ) {
 
   if ( result == VK_ERROR_OUT_OF_DATE_KHR ) {
     _GFX_LOG_WARN( "Swapchain out of date" );
+    _gfx_vk_recreate_swapchain();
+    _vk->skip_frame = true;
+    return;
+  } else if ( result == VK_SUBOPTIMAL_KHR ) {
+    // We can still render, recreate after rendering
   }
 
   VkCommandBuffer cb = _vk->frames[fi].cmd;
@@ -1044,6 +1410,11 @@ void _gfx_vk_rendering_end_frame( void ) {
 
   vkEndCommandBuffer( cb );
 
+  if ( _vk->skip_frame ) {
+    _vk->skip_frame = false;
+    return;
+  }
+
   /* Submit */
   VkPipelineStageFlags wait_stage =
     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1070,15 +1441,200 @@ void _gfx_vk_rendering_end_frame( void ) {
     .pSwapchains = &_vk->swapchain,
     .pImageIndices = &_vk->sc_img_idx,
   };
-  VK_CHECK( vkQueuePresentKHR( _vk->queue, &pi ) );
+  VkResult present_result = vkQueuePresentKHR( _vk->queue, &pi );
+  if ( present_result == VK_ERROR_OUT_OF_DATE_KHR ||
+       present_result == VK_SUBOPTIMAL_KHR ) {
+    _gfx_vk_recreate_swapchain();
+  } else {
+    VK_CHECK( present_result );
+  }
 
   _vk->frame_idx = ( fi + 1 ) % GFX_MAX_FRAMES_IN_FLIGHT;
   _vk->total_frames++;
 }
 
-void _gfx_vk_begin_render( const gfx_render *render ) {
-  // ASUMMING SWAPCHAIN VIEW ALWAYS FOR NOW
+void _gfx_vk_begin_offscreen_render( const gfx_offscreen_render *r ) {
+  int fi = _vk->frame_idx;
+  VkCommandBuffer cb = _vk->frames[fi].cmd;
 
+  uint32_t num_valid_color_attachments = 0;
+  for ( uint32_t i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++ ) {
+    if ( r->colors[i].view.id != GFX_INVALID_POOL_ID ) {
+      num_valid_color_attachments++;
+    }
+  }
+
+  GFX_ASSERT( num_valid_color_attachments > 0 &&
+              "render pass must have valid color attachments" );
+
+  gfx_color_attachment valid_color_attachments[num_valid_color_attachments];
+  uint32_t w = 0;
+  for ( uint32_t i = 0; i < GFX_MAX_COLOR_ATTACHMENTS; i++ ) {
+    if ( r->colors[i].view.id != GFX_INVALID_POOL_ID ) {
+      valid_color_attachments[w++] = r->colors[i];
+    }
+  }
+
+  VkImageMemoryBarrier2 barriers[num_valid_color_attachments];
+  memset( barriers, 0, sizeof( barriers ) );
+
+  VkRenderingAttachmentInfo color_attachment_infos[num_valid_color_attachments];
+  memset( color_attachment_infos, 0, sizeof( color_attachment_infos ) );
+
+  VkExtent2D render_extents = { 0 };
+  for ( uint32_t i = 0; i < num_valid_color_attachments; i++ ) {
+    gfx_color_attachment color_attachment = r->colors[i];
+
+    GFX_ASSERT( r->colors[i].view.id != GFX_INVALID_POOL_ID );
+    _gfx_view_t *color_view =
+      _GFX_POOL_GET( _pools[VIEW_POOL], r->colors[i].view.id, _gfx_view_t );
+    GFX_ASSERT( color_view );
+    VkImageView vk_color_view = color_view->vk_view;
+
+    GFX_ASSERT( color_view->image_ref.id != GFX_INVALID_POOL_ID );
+    _gfx_image_t *color_image = _GFX_POOL_GET(
+      _pools[IMAGE_POOL], color_view->image_ref.id, _gfx_image_t );
+    GFX_ASSERT( color_image );
+    VkImage vk_color_image = color_image->vk_image;
+
+    // Pick the extents from the first image
+    if ( i == 0 ) {
+      render_extents =
+        ( VkExtent2D ){ .width = color_image->vk_extent.width,
+                        .height = color_image->vk_extent.height };
+    }
+
+    // Barrier
+    barriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_NONE;
+    barriers[i].srcAccessMask = 0;
+    barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    barriers[i].dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    barriers[i].oldLayout = color_image->vk_layout;
+    barriers[i].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barriers[i].image = vk_color_image;
+    barriers[i].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barriers[i].subresourceRange.levelCount = 1;
+    barriers[i].subresourceRange.layerCount = 1;
+
+    // Attachment infos
+    color_attachment_infos[i].sType =
+      VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color_attachment_infos[i].imageView = vk_color_view;
+    color_attachment_infos[i].imageLayout =
+      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color_attachment_infos[i].loadOp =
+      _gfx_vk_load_op( color_attachment.load_action );
+    color_attachment_infos[i].storeOp =
+      _gfx_vk_store_op( color_attachment.store_action );
+    color_attachment_infos[i].clearValue.color.float32[0] =
+      color_attachment.clear_color.x;
+    color_attachment_infos[i].clearValue.color.float32[1] =
+      color_attachment.clear_color.y;
+    color_attachment_infos[i].clearValue.color.float32[2] =
+      color_attachment.clear_color.z;
+    color_attachment_infos[i].clearValue.color.float32[3] =
+      color_attachment.clear_color.w;
+
+    _vk->offscreen_render.colors[i] = color_attachment;
+  }
+  _vk->offscreen_render.num_color_attachments = num_valid_color_attachments;
+
+  VkDependencyInfo dep = { 0 };
+
+  dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+  dep.imageMemoryBarrierCount = num_valid_color_attachments;
+  dep.pImageMemoryBarriers = barriers;
+  vkCmdPipelineBarrier2( cb, &dep );
+
+  VkRenderingInfo rendering = { 0 };
+  rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  rendering.renderArea.extent = render_extents;
+  // extent
+  rendering.layerCount = 1;
+  rendering.colorAttachmentCount = num_valid_color_attachments;
+  rendering.pColorAttachments = color_attachment_infos;
+  vkCmdBeginRendering( cb, &rendering );
+
+  // Set dynamic viewport and scissor
+  VkViewport viewport = { 0 };
+  viewport.x = 0.0f;
+  viewport.y = 0.0f;
+  viewport.width = (float)rendering.renderArea.extent.width;
+  viewport.height = (float)rendering.renderArea.extent.height;
+  viewport.minDepth = 0.0f;
+  viewport.maxDepth = 1.0f;
+  vkCmdSetViewport( cb, 0, 1, &viewport );
+
+  VkRect2D scissor = {
+    .offset = { 0, 0 },
+    .extent = rendering.renderArea.extent,
+  };
+  vkCmdSetScissor( cb, 0, 1, &scissor );
+}
+void _gfx_vk_end_offscreen_render( void ) {
+  int fi = _vk->frame_idx;
+  VkCommandBuffer cb = _vk->frames[fi].cmd;
+
+  // End rendering
+  vkCmdEndRendering( cb );
+
+  const uint32_t num_color_attachments =
+    _vk->offscreen_render.num_color_attachments;
+
+  VkImageMemoryBarrier2 to_present[num_color_attachments];
+  memset( to_present, 0, sizeof( to_present ) );
+
+  for ( uint32_t i = 0; i < num_color_attachments; i++ ) {
+    gfx_color_attachment color_attachment = _vk->offscreen_render.colors[i];
+
+    _gfx_view_t *color_view =
+      _GFX_POOL_GET( _pools[VIEW_POOL], color_attachment.view.id, _gfx_view_t );
+    GFX_ASSERT( color_view );
+    _gfx_image_t *color_image = _GFX_POOL_GET(
+      _pools[IMAGE_POOL], color_view->image_ref.id, _gfx_image_t );
+    GFX_ASSERT( color_image );
+    VkImage vk_color_image = color_image->vk_image;
+
+    to_present[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    to_present[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_present[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+
+    // TODO: Figure out better masks,
+    // For example, can the user write the same images in two subsequent
+    // passes?
+
+    to_present[i].srcStageMask =
+      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    to_present[i].srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    to_present[i].dstStageMask =
+      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // or ALL_GRAPHICS
+    to_present[i].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    to_present[i].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    to_present[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    to_present[i].image = vk_color_image;
+    to_present[i].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    to_present[i].subresourceRange.levelCount = 1;
+    to_present[i].subresourceRange.layerCount = 1;
+  }
+
+  VkDependencyInfo dep = { 0 };
+  dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+  dep.imageMemoryBarrierCount = num_color_attachments;
+  dep.pImageMemoryBarriers = to_present;
+  vkCmdPipelineBarrier2( cb, &dep );
+
+  memset( _vk->offscreen_render.colors, 0,
+          sizeof( _vk->offscreen_render.colors ) );
+  _vk->offscreen_render.num_color_attachments = 0;
+}
+
+void _gfx_vk_begin_swapchain_render( const gfx_swapchain_render *r ) {
+
+  // ASUMMING SWAPCHAIN VIEW ALWAYS FOR NOW
   int fi = _vk->frame_idx;
   VkCommandBuffer cb = _vk->frames[fi].cmd;
 
@@ -1107,12 +1663,12 @@ void _gfx_vk_begin_render( const gfx_render *render ) {
   ca.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
   ca.imageView = _vk->sc_views[_vk->sc_img_idx];
   ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-  ca.clearValue.color.float32[0] = 0;
-  ca.clearValue.color.float32[1] = 0;
-  ca.clearValue.color.float32[2] = 0.66f;
-  ca.clearValue.color.float32[3] = 0;
+  ca.loadOp = _gfx_vk_load_op( r->load_action );
+  ca.storeOp = _gfx_vk_store_op( r->store_action );
+  ca.clearValue.color.float32[0] = r->clear_color.x;
+  ca.clearValue.color.float32[1] = r->clear_color.y;
+  ca.clearValue.color.float32[2] = r->clear_color.z;
+  ca.clearValue.color.float32[3] = r->clear_color.w;
 
   VkRenderingInfo ri = { 0 };
   ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -1138,7 +1694,7 @@ void _gfx_vk_begin_render( const gfx_render *render ) {
   };
   vkCmdSetScissor( cb, 0, 1, &scissor );
 }
-void _gfx_vk_end_render( void ) {
+void _gfx_vk_end_swapchain_render( void ) {
   // ASUMMING SWAPCHAIN VIEW ALWAYS FOR NOW
 
   int fi = _vk->frame_idx;
@@ -1197,13 +1753,14 @@ void _gfx_vk_draw( const gfx_draw_desc *desc ) {
     GFX_ASSERT( 0 ); /* TODO: REMOVE THIS DEBUG ASSERT */
   }
 
-  vkCmdDraw( cb, desc->num_vertices, desc->num_instances, 0, 0 );
+  vkCmdDraw( cb, desc->num_elements, desc->num_instances, 0, 0 );
 }
 
 void _gfx_vk_init_backend( const _gfx_platform_environment_t *e ) {
   _vk = GFX_ALLOC( sizeof( _gfx_vk_state_t ) );
   GFX_ASSERT( _vk );
   *_vk = ( _gfx_vk_state_t ){ 0 };
+  _vk->e = e;
   _gfx_vk_create_instance( e );
   _gfx_vk_create_surface( e );
   _gfx_vk_select_physical_device();

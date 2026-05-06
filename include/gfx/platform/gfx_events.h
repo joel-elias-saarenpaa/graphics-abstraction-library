@@ -26,7 +26,7 @@ typedef enum {
   // EVENT_TOUCH_END,
   // EVENT_TOUCH_CANCEL,
 
-  // EVENT_RESIZE,
+  EVENT_RESIZE,
   // EVENT_FOCUS_GAINED,
   // EVENT_FOCUS_LOST,
   // EVENT_SUSPEND, // mobile lifecycle
@@ -69,11 +69,10 @@ typedef struct {
     //   float pressure;
     // } touch;
 
-    // struct
-    // {
-    //   int width, height;
-    //   int framebuffer_width, framebuffer_height; // for HiDPI
-    // } resize;
+    struct {
+      int width, height;
+      int framebuffer_width, framebuffer_height; // for HiDPI
+    } resize;
 
     // struct
     // {
