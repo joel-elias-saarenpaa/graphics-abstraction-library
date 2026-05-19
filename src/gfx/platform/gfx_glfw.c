@@ -535,6 +535,29 @@ static void _gfx_glfw_key_callback( GLFWwindow *w, int glfw_key, int sc,
   }
 }
 
+static void _gfx_glfw_cursor_pos_callback( GLFWwindow *w, double xpos,
+                                           double ypos ) {
+  GFX_UNUSED( w );
+  GFX_ASSERT( w );
+
+  gfx_event_t e = {
+    .type = EVENT_MOUSE_MOVE,
+    .timestamp = time_now(),
+    .mouse =
+      {
+        .x = (float)xpos,
+        .y = (float)ypos,
+        // float dx, dy;
+        // int button; // for down/up
+        // int modifiers;
+      },
+  };
+
+  if ( !_gfx_event_queue_push( &e ) ) {
+    _GFX_LOG_WARN( "PLATFORM EVENT QUEUE IS FULL" );
+  }
+}
+
 #if defined( GFX_VULKAN )
 
 void *_gfx_glfw_get_vk_surface( void *i ) {
@@ -598,6 +621,8 @@ _gfx_glfw_platform_init( const char *title, uint32_t width, uint32_t height ) {
   GFX_ASSERT( _GFX_GLFW_STATE->window );
 
   glfwSetKeyCallback( _GFX_GLFW_STATE->window, _gfx_glfw_key_callback );
+  glfwSetCursorPosCallback( _GFX_GLFW_STATE->window,
+                            _gfx_glfw_cursor_pos_callback );
 
 #if defined( GFX_OPENGL )
   glfwMakeContextCurrent( _GFX_GLFW_STATE->window );

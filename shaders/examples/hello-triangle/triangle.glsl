@@ -3,15 +3,12 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_ARB_gpu_shader_int64    : require
 
-/* Vertex layout — mirrors the C Vertex struct.
- * stride = 28 bytes: vec3 position (12) + vec4 color (16) */
 layout(buffer_reference, scalar, buffer_reference_align = 4)
 readonly buffer TriangleVertex {
   float position[3];
   float color[4];
 };
 
-/* Root struct — mirrors TriangleRootData on the C side */
 layout(buffer_reference, scalar, buffer_reference_align = 8)
 readonly buffer TriangleRootData {
   mat4     mvp;
@@ -29,7 +26,7 @@ void main() {
   TriangleRootData data = TriangleRootData(pc.root);
 
   if (gl_VertexIndex >= data.num_vertices) {
-    gl_Position = vec4(0.0); // Safety "discard"
+    gl_Position = vec4(0.0);
     return;
   }
 

@@ -46,8 +46,10 @@ typedef struct {
       VkShaderModule fs;
       VkPipelineShaderStageCreateInfo fs_stage_create_info;
     };
-    VkShaderModule cs;
-    VkPipelineShaderStageCreateInfo cs_stage_create_info;
+    struct {
+      VkShaderModule cs;
+      VkPipelineShaderStageCreateInfo cs_stage_create_info;
+    };
   };
 
   gfx_push_constant_range push_constant; // size=0 means none
@@ -300,6 +302,59 @@ static VkCompareOp _gfx_vk_compare_op( gfx_compare_func f ) {
   return VK_COMPARE_OP_ALWAYS;
 }
 
+static VkBlendFactor gfx_blend_factor_to_vk( gfx_blend_factor f ) {
+  switch ( f ) {
+  case GFX_BLEND_ZERO:
+    return VK_BLEND_FACTOR_ZERO;
+  case GFX_BLEND_ONE:
+    return VK_BLEND_FACTOR_ONE;
+  case GFX_BLEND_SRC_COLOR:
+    return VK_BLEND_FACTOR_SRC_COLOR;
+  case GFX_BLEND_ONE_MINUS_SRC_COLOR:
+    return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+  case GFX_BLEND_SRC_ALPHA:
+    return VK_BLEND_FACTOR_SRC_ALPHA;
+  case GFX_BLEND_ONE_MINUS_SRC_ALPHA:
+    return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+  case GFX_BLEND_DST_COLOR:
+    return VK_BLEND_FACTOR_DST_COLOR;
+  case GFX_BLEND_ONE_MINUS_DST_COLOR:
+    return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+  case GFX_BLEND_DST_ALPHA:
+    return VK_BLEND_FACTOR_DST_ALPHA;
+  case GFX_BLEND_ONE_MINUS_DST_ALPHA:
+    return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+  case GFX_BLEND_SRC_ALPHA_SATURATED:
+    return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+  case GFX_BLEND_BLEND_COLOR:
+    return VK_BLEND_FACTOR_CONSTANT_COLOR;
+  case GFX_BLEND_ONE_MINUS_BLEND_COLOR:
+    return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+  case GFX_BLEND_BLEND_ALPHA:
+    return VK_BLEND_FACTOR_CONSTANT_ALPHA;
+  case GFX_BLEND_ONE_MINUS_BLEND_ALPHA:
+    return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+  default:
+    return VK_BLEND_FACTOR_ONE;
+  }
+}
+
+static VkBlendOp gfx_blend_op_to_vk( gfx_blend_operation op ) {
+  switch ( op ) {
+  case GFX_BLEND_ADD:
+    return VK_BLEND_OP_ADD;
+  case GFX_BLEND_SUBTRACT:
+    return VK_BLEND_OP_SUBTRACT;
+  case GFX_BLEND_REVERSE_SUBTRACT:
+    return VK_BLEND_OP_REVERSE_SUBTRACT;
+  case GFX_BLEND_MIN:
+    return VK_BLEND_OP_MIN;
+  case GFX_BLEND_MAX:
+    return VK_BLEND_OP_MAX;
+  default:
+    return VK_BLEND_OP_ADD;
+  }
+}
 static uint32_t _gfx_vk_find_memory( uint32_t type_bits,
                                      VkMemoryPropertyFlags props ) {
   VkPhysicalDeviceMemoryProperties mp;
@@ -694,18 +749,25 @@ void _gfx_vk_create_shader( _gfx_shader_t *shader,
     stage_info.module = shader->cs;
     shader->cs_stage_create_info = stage_info;
   }
+
   shader->push_constant = desc->push_constant;
 }
 void _gfx_vk_destroy_shader( _gfx_shader_t *shader ) {
   vkDeviceWaitIdle( _vk->dev );
   if ( shader->has_vs ) {
+    GFX_ASSERT( shader->vs != VK_NULL_HANDLE );
     vkDestroyShaderModule( _vk->dev, shader->vs, NULL );
+    shader->vs = VK_NULL_HANDLE;
   }
   if ( shader->has_fs ) {
+    GFX_ASSERT( shader->fs != VK_NULL_HANDLE );
     vkDestroyShaderModule( _vk->dev, shader->fs, NULL );
+    shader->fs = VK_NULL_HANDLE;
   }
   if ( shader->has_cs ) {
+    GFX_ASSERT( shader->cs != VK_NULL_HANDLE );
     vkDestroyShaderModule( _vk->dev, shader->cs, NULL );
+    shader->cs = VK_NULL_HANDLE;
   }
 }
 
@@ -733,8 +795,6 @@ void _gfx_vk_create_pipeline( _gfx_pipeline_t *pipeline,
     vkCreatePipelineLayout( _vk->dev, &pli, NULL, &pipeline->vk_layout ) );
 
   if ( shader->has_cs ) {
-    GFX_ASSERT( 0 );
-
     VkComputePipelineCreateInfo compute_info = { 0 };
     compute_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     compute_info.stage = shader->cs_stage_create_info;
@@ -794,7 +854,20 @@ void _gfx_vk_create_pipeline( _gfx_pipeline_t *pipeline,
 
     // Color blending: opaque pass-through, write all channels
     VkPipelineColorBlendAttachmentState color_blend_attachment = { 0 };
-    color_blend_attachment.blendEnable = VK_FALSE;
+    color_blend_attachment.blendEnable =
+      desc->blend.enabled ? VK_TRUE : VK_FALSE;
+    color_blend_attachment.srcColorBlendFactor =
+      gfx_blend_factor_to_vk( desc->blend.src_factor_rgb );
+    color_blend_attachment.dstColorBlendFactor =
+      gfx_blend_factor_to_vk( desc->blend.dst_factor_rgb );
+    color_blend_attachment.colorBlendOp =
+      gfx_blend_op_to_vk( desc->blend.op_rgb );
+    color_blend_attachment.srcAlphaBlendFactor =
+      gfx_blend_factor_to_vk( desc->blend.src_factor_alpha );
+    color_blend_attachment.dstAlphaBlendFactor =
+      gfx_blend_factor_to_vk( desc->blend.dst_factor_alpha );
+    color_blend_attachment.alphaBlendOp =
+      gfx_blend_op_to_vk( desc->blend.op_alpha );
     color_blend_attachment.colorWriteMask =
       VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
       VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -1723,6 +1796,91 @@ void _gfx_vk_end_swapchain_render( void ) {
   vkCmdPipelineBarrier2( cb, &dep );
 }
 
+void _gfx_vk_begin_compute( void ) {
+  /*
+   * No attachments → nothing to transition or begin.
+   * A global memory barrier is inserted here so that any preceding
+   * write (colour-attachment write, transfer, etc.) is visible to the
+   * compute shader that is about to run.
+   */
+  int fi = _vk->frame_idx;
+  VkCommandBuffer cb = _vk->frames[fi].cmd;
+
+  VkMemoryBarrier2 mb = {
+    .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+    .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+    .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+    .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+  };
+  VkDependencyInfo dep = {
+    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+    .memoryBarrierCount = 1,
+    .pMemoryBarriers = &mb,
+  };
+  vkCmdPipelineBarrier2( cb, &dep );
+}
+
+void _gfx_vk_end_compute( void ) {
+  /*
+   * Barrier so that compute writes are visible to everything that comes
+   * after — the next graphics pass reading a storage image/buffer, a
+   * transfer, etc.
+   */
+  int fi = _vk->frame_idx;
+  VkCommandBuffer cb = _vk->frames[fi].cmd;
+
+  VkMemoryBarrier2 mb = {
+    .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+    .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+    .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
+    .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+  };
+  VkDependencyInfo dep = {
+    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+    .memoryBarrierCount = 1,
+    .pMemoryBarriers = &mb,
+  };
+  vkCmdPipelineBarrier2( cb, &dep );
+}
+
+void _gfx_vk_dispatch( const gfx_dispatch_desc *desc ) {
+  GFX_ASSERT( desc );
+  GFX_ASSERT( desc->pipeline.id != GFX_INVALID_POOL_ID &&
+              "valid pipeline must be set before dispatching" );
+  GFX_ASSERT( desc->group_count_x > 0 );
+  GFX_ASSERT( desc->group_count_y > 0 );
+  GFX_ASSERT( desc->group_count_z > 0 );
+
+  int fi = _vk->frame_idx;
+  VkCommandBuffer cb = _vk->frames[fi].cmd;
+
+  _gfx_pipeline_t *p =
+    _GFX_POOL_GET( _pools[PIPELINE_POOL], desc->pipeline.id, _gfx_pipeline_t );
+  GFX_ASSERT( p );
+  GFX_ASSERT( p->is_compute &&
+              "pipeline passed to dispatch must be a compute pipeline" );
+
+  vkCmdBindPipeline( cb, VK_PIPELINE_BIND_POINT_COMPUTE, p->vk_pipeline );
+
+  /* Same single bindless descriptor set, compute bind point */
+  vkCmdBindDescriptorSets( cb, VK_PIPELINE_BIND_POINT_COMPUTE, p->vk_layout, 0,
+                           1, &_vk->desc_set, 0, NULL );
+
+  if ( desc->root_addr != 0 ) {
+    const VkShaderStageFlags stage_flags =
+      _gfx_vk_shader_stage_flags( p->shader->push_constant.stage_flags );
+    vkCmdPushConstants( cb, p->vk_layout, stage_flags, 0, sizeof( uint64_t ),
+                        &desc->root_addr );
+  } else {
+    GFX_ASSERT( 0 ); /* root_addr required — mirrors draw behaviour */
+  }
+
+  vkCmdDispatch( cb, desc->group_count_x, desc->group_count_y,
+                 desc->group_count_z );
+}
+
 void _gfx_vk_draw( const gfx_draw_desc *desc ) {
   GFX_ASSERT( desc );
   GFX_ASSERT( desc->pipeline.id != GFX_INVALID_POOL_ID &&
@@ -1769,6 +1927,7 @@ void _gfx_vk_init_backend( const _gfx_platform_environment_t *e ) {
   _gfx_vk_create_per_frame_resoures();
   _gfx_vk_create_bindless_descriptors();
 }
+
 void _gfx_vk_shut_backend( void ) {
   vkDeviceWaitIdle( _vk->dev );
   _gfx_vk_destroy_bindless_descriptors();

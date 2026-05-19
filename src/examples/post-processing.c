@@ -87,7 +87,7 @@ typedef struct {
   gfx_buffer vertex_buffer;
   gfx_buffer index_buffer;
 
-  gfx_shader geometry_shader;
+  gfx_shader triangle_shader;
   gfx_pipeline geometry_pipeline;
 
   gfx_shader postprocess_shader;
@@ -187,9 +187,9 @@ static void init( void ) {
     .size = sizeof( quad_indices ),
   } );
 
-  app->geometry_shader = gfx_create_shader( geometry_shader_desc() );
+  app->triangle_shader = gfx_create_shader( geometry_shader_desc() );
   app->geometry_pipeline = gfx_create_pipeline( &( gfx_pipeline_desc ){
-    .shader = app->geometry_shader,
+    .shader = app->triangle_shader,
     .primitive = GFX_PRIMITIVE_TRIANGLES,
     .color_attachments[0] = { .pixel_format = GFX_PIXELFORMAT_RGBA8 },
   } );
@@ -243,12 +243,12 @@ static void frame( const float dt ) {
       .texture_idx = gfx_get_texture_heap_idx( &app->grid_tex_view ),
     };
 
-    gfx_draw_desc d = { 0 };
-    d.pipeline = app->geometry_pipeline;
-    d.root_addr = g_root_alloc.gpu_addr;
-    d.num_elements = 6; /* indices */
-    d.num_instances = 1;
-
+    gfx_draw_desc d = {
+      .pipeline = app->geometry_pipeline,
+      .root_addr = g_root_alloc.gpu_addr,
+      .num_elements = 6, /* indices */
+      .num_instances = 1,
+    };
     gfx_draw( &d );
 
     gfx_end_offscreen_render();
@@ -277,12 +277,12 @@ static void frame( const float dt ) {
       .scene_tex = gfx_get_texture_heap_idx( &app->scene_tex_view ),
     };
 
-    gfx_draw_desc d = { 0 };
-    d.pipeline = app->postprocess_pipeline;
-    d.root_addr = pp_root_alloc.gpu_addr;
-    d.num_elements = 3;
-    d.num_instances = 1;
-
+    gfx_draw_desc d = {
+      .pipeline = app->postprocess_pipeline,
+      .root_addr = pp_root_alloc.gpu_addr,
+      .num_elements = 3,
+      .num_instances = 1,
+    };
     gfx_draw( &d );
 
     gfx_end_swapchain_render();
@@ -299,7 +299,7 @@ static void shut( void ) {
   gfx_destroy_buffer( &app->vertex_buffer );
   gfx_destroy_buffer( &app->index_buffer );
 
-  gfx_destroy_shader( &app->geometry_shader );
+  gfx_destroy_shader( &app->triangle_shader );
   gfx_destroy_shader( &app->postprocess_shader );
 
   gfx_destroy_pipeline( &app->geometry_pipeline );

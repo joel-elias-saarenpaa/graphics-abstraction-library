@@ -3,8 +3,8 @@
 #extension GL_EXT_scalar_block_layout               : require
 #extension GL_ARB_gpu_shader_int64                  : require
 
-/* Index buffer — uint16_t array */
-layout(buffer_reference, scalar, buffer_reference_align = 4)  // 4, not 2
+/* Index buffer — uint32_t array */
+layout(buffer_reference, scalar, buffer_reference_align = 4) 
 readonly buffer IndexBuffer {
   uint idx[];   
 };

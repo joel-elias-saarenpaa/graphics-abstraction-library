@@ -289,6 +289,28 @@ void gfx_end_swapchain_render( void ) {
 #endif
 }
 
+void gfx_begin_compute( void ) {
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_begin_compute();
+#endif
+}
+void gfx_end_compute( void ) {
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_end_compute();
+#endif
+}
+void gfx_dispatch( const gfx_dispatch_desc *desc ) {
+#if defined( GFX_OPENGL )
+  GFX_ASSERT( 0 );
+#elif defined( GFX_VULKAN )
+  _gfx_vk_dispatch( desc );
+#endif
+}
+
 void gfx_draw( const gfx_draw_desc *desc ) {
 #if defined( GFX_OPENGL )
   _gfx_gl_draw( desc );

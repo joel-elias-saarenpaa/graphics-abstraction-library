@@ -83,6 +83,73 @@
       }
     },
     {
+      "name": "base-vs2026",
+      "hidden": true,
+      "generator": "Visual Studio 18 2026",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "YES",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
+        "VCPKG_MANIFEST_INSTALL": false
+      }
+    },
+    {
+      "name": "base-debug-vs2026",
+      "hidden": true,
+      "inherits": "base-vs2026",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "base-release-vs2026",
+      "hidden": true,
+      "inherits": "base-vs2026",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "debug-opengl-vs2026",
+      "inherits": "base-debug-vs2026",
+      "binaryDir": "${sourceDir}/build/VS2026-Debug-OpenGL",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
+      }
+    },
+    {
+      "name": "debug-vulkan-vs2026",
+      "inherits": "base-debug-vs2026",
+      "binaryDir": "${sourceDir}/build/VS2026-Debug-Vulkan",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
+      }
+    },
+    {
+      "name": "release-opengl-vs2026",
+      "inherits": "base-release-vs2026",
+      "binaryDir": "${sourceDir}/build/VS2026-Release-OpenGL",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "OPENGL"
+      }
+    },
+    {
+      "name": "release-vulkan-vs2026",
+      "inherits": "base-release-vs2026",
+      "binaryDir": "${sourceDir}/build/VS2026-Release-Vulkan",
+      "cacheVariables": {
+        "GFX_PLATFORM": "GLFW",
+        "GFX_RENDERER": "VULKAN"
+      }
+    },
+    {
       "name": "fast-vcpkg",
       "generator": "Ninja",
       "inherits": "base-ninja-clang",
@@ -158,6 +225,16 @@
     {
       "name": "fast-release-vulkan",
       "configurePreset": "fast-release-vulkan",
+      "jobs": 0
+    },
+    {
+      "name": "debug-vulkan-vs2026",
+      "configurePreset": "debug-vulkan-vs2026",
+      "jobs": 0
+    },
+    {
+      "name": "release-vulkan-vs2026",
+      "configurePreset": "release-vulkan-vs2026",
       "jobs": 0
     }
   ]

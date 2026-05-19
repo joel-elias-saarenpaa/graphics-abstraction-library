@@ -46,8 +46,8 @@ typedef struct {
   float time;
   camera_t cam;
   gfx_buffer vertex_buffer;
-  gfx_shader geometry_shader;
-  gfx_pipeline postprocess_pipeline;
+  gfx_shader triangle_shader;
+  gfx_pipeline render_pipeline;
 } app_data_t;
 
 static app_data_t *app = NULL;
@@ -89,11 +89,12 @@ static void init( void ) {
     .size = sizeof( tri_verts ),
   } );
 
-  app->geometry_shader = gfx_create_shader( triangle_shader_desc() );
+  app->triangle_shader = gfx_create_shader( triangle_shader_desc() );
 
-  app->postprocess_pipeline = gfx_create_pipeline( &( gfx_pipeline_desc ){
-    .shader = app->geometry_shader,
+  app->render_pipeline = gfx_create_pipeline( &( gfx_pipeline_desc ){
+    .shader = app->triangle_shader,
     .primitive = GFX_PRIMITIVE_TRIANGLES,
+    // Ei vertex layouttia!
   } );
 }
 
@@ -131,11 +132,12 @@ static void frame( const float dt ) {
     .num_vertices = 3, /* for shader read safety */
   };
 
-  gfx_draw_desc d = { 0 };
-  d.pipeline = app->postprocess_pipeline;
-  d.root_addr = root_alloc.gpu_addr;
-  d.num_elements = 3;
-  d.num_instances = 1;
+  gfx_draw_desc d = {
+    .pipeline = app->render_pipeline,
+    .root_addr = root_alloc.gpu_addr,
+    .num_elements = 3,
+    .num_instances = 1,
+  };
 
   gfx_draw( &d );
 
@@ -144,8 +146,8 @@ static void frame( const float dt ) {
 
 static void shut( void ) {
   gfx_destroy_buffer( &app->vertex_buffer );
-  gfx_destroy_shader( &app->geometry_shader );
-  gfx_destroy_pipeline( &app->postprocess_pipeline );
+  gfx_destroy_shader( &app->triangle_shader );
+  gfx_destroy_pipeline( &app->render_pipeline );
   GFX_FREE( app );
 }
 

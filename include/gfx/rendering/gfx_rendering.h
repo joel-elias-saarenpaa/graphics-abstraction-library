@@ -330,6 +330,7 @@ typedef struct {
   gfx_color_attachment_desc color_attachments[GFX_MAX_COLOR_ATTACHMENTS];
   gfx_depth depth;
   gfx_cull cull;
+  gfx_blend blend;
 } gfx_pipeline_desc;
 gfx_pipeline gfx_create_pipeline( const gfx_pipeline_desc *desc );
 void gfx_destroy_pipeline( gfx_pipeline *pipeline );
@@ -353,6 +354,18 @@ typedef struct {
 } gfx_swapchain_render;
 void gfx_begin_swapchain_render( const gfx_swapchain_render *render );
 void gfx_end_swapchain_render( void );
+
+void gfx_begin_compute( void );
+void gfx_end_compute( void );
+
+typedef struct {
+  gfx_pipeline pipeline;
+  uint64_t root_addr;
+  uint32_t group_count_x;
+  uint32_t group_count_y;
+  uint32_t group_count_z;
+} gfx_dispatch_desc;
+void gfx_dispatch( const gfx_dispatch_desc *desc );
 
 typedef struct {
   gfx_pipeline pipeline;

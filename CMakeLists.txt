@@ -273,17 +273,47 @@ if(GFX_BUILD_EXAMPLES)
           ${GFX_EXAMPLE_SHADERS_OUT_PATH}/post-processing
   )
 
+  # Compute Particles Example
+  add_executable(compute-particles
+      ${GFX_EXAMPLES_PATH}/compute-particles.c
+  )
+  target_link_libraries(compute-particles
+      PRIVATE gfx
+  )
+  gfx_set_backend(compute-particles
+      PLATFORM ${GFX_PLATFORM}
+      RENDERER ${GFX_RENDERER}
+  )
+  gfx_compile_shaders(compute-particles
+      SHADERS
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/compute-particles/particles.glsl
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/compute-particles/geometry.glsl
+      OUTPUT_DIR
+          ${GFX_EXAMPLE_SHADERS_OUT_PATH}/compute-particles
+  )
 
-  # # Compute Particles Example
-  # add_executable(compute-particles
-  #     ${GFX_EXAMPLES_PATH}/compute-particles.c
-  # )
-  # target_link_libraries(compute-particles
-  #     PRIVATE gfx
-  #     PRIVATE glfw
-  #     PRIVATE glad
-  # )
-  #
+  # Raymarch Example
+  add_executable(raymarch
+      ${GFX_EXAMPLES_PATH}/raymarch.c
+  )
+  target_link_libraries(raymarch
+      PRIVATE gfx
+  )
+  gfx_set_backend(raymarch
+      PLATFORM ${GFX_PLATFORM}
+      RENDERER ${GFX_RENDERER}
+  )
+  gfx_compile_shaders(raymarch
+      SHADERS
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/raymarch/raymarch.glsl
+          ${GFX_EXAMPLE_SHADERS_SRC_PATH}/raymarch/postprocess.glsl
+      OUTPUT_DIR
+          ${GFX_EXAMPLE_SHADERS_OUT_PATH}/raymarch
+  )
+
+
+
+
   # # Basic 3D-environment Example
   # add_executable(basic-3d-environment
   #     ${GFX_EXAMPLES_PATH}/basic-3d-environment.c
