@@ -17,11 +17,11 @@
 
 ## Problems, Solutions, and Lessons Learned
 
-TODO:
 - Each backend needs different kinds of shaders
 - Different backends support different rendering features
 - Going by the lowest/worst backend enables the widest support range for different platforms, but is also the worst/slowest implementation
-- Writing a declarative API vs ... (API design decisions etc.)
+- Writing a declarative API vs ... (TODO: Explain API design decisions etc.)
+- Hardware limitations...
 
 ## LLM Disclosure
 
